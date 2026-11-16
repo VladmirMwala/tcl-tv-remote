@@ -1,0 +1,71 @@
+# Engineering notes
+
+Findings from building and testing this on a TCL Android TV (MediaTek MT5891, Android 8.0,
+1.9 GB RAM). Most of them changed the design.
+
+## `input keyevent` is too slow for a remote
+
+`input` is a Java program; on this chip each call takes ~1.3 s of VM start-up. The TV's input
+devices are writable by the adb shell user, and `/vendor/usr/keylayout/mtkinp_events.kl` lists the
+remote's scan codes, so keys are written straight to the remote's device with `sendevent`. That's
+~0.2 s, indistinguishable from the real remote (including TCL-only buttons such as direct HDMI
+inputs), and it made press-and-hold possible.
+
+## A load average of 30 that isn't load
+
+`/proc/loadavg` reported ~30 on a 4-core chip, but `/proc/stat` showed the CPUs ~50% idle during
+YouTube playback. About 24 MediaTek driver threads (tuner monitors, HDMI-CEC, audio, video sync)
+sit permanently in uninterruptible sleep (`D` state), and Linux counts those in the load average.
+The real constraint was memory (Android reported "low" to "critical"), not CPU.
+
+## Disabled persistent apps still start
+
+On Android 8, `pm disable-user` on a *persistent* system app doesn't stop its process from being
+started at boot: the system starts persistent apps without checking their enabled state. Its
+components stay disabled, so it can't do anything, but it holds memory. The restore tool records
+enabled state, not process state, so this doesn't confuse restores.
+
+## PowerShell 5.1 and native argument quoting
+
+Windows PowerShell 5.1 doesn't escape embedded double quotes when calling native programs, so
+complex `adb shell "..."` commands lost their quoting. Two fixes:
+- multi-step probes are written to a temporary script, pushed and run with `sh`;
+- setting values are base64-encoded on the PC and decoded on the TV.
+
+## Wake-on-LAN wakes only the network
+
+A magic packet woke the TV's network for a few seconds (it answered ping), then it went back to
+sleep with the screen off. Waiting for adb and sending the `WAKEUP` key turns it into a real power
+on. Status checks use a plain TCP probe, which was tested not to wake the TV.
+
+## Screensaver is not standby
+
+`dumpsys power` reports `Dreaming` while the screensaver runs. "Standby" initially treated anything
+other than `Awake` as already off; it now treats `Dreaming` as on.
+
+## Restore points need tracked "unset" values
+
+Settings absent from `settings list` are unset (system default). A tweak like
+`window_animation_scale = 0.5` therefore looked like a *new* setting to older restore points and
+was only reported. Commonly tweaked keys are now always recorded, as `null` when unset, and a
+missing tracked key in an older snapshot is read as "was unset", so the restore deletes it.
+
+## Counters make restores noisy
+
+`boot_count`, `Phenotype_boot_count`, `overview_last_stack_active_time`, checksums such as
+`zen_mode_config_etag`, and volume levels change by themselves. They are excluded with wildcard rules so that "matches the restore point" really
+means nothing meaningful changed.
+
+## Measuring per-app traffic
+
+Android keeps per-app network history for months (`dumpsys netstats --full --uid`), split into
+foreground and background. That made it possible to see, for example, an app uploading more than
+it downloaded, and only while on screen: the signature of peer-to-peer video relaying rather than
+a background proxy.
+
+## Window placement on mixed screens
+
+The window was 880 px tall and centred; on a 1366x768 laptop screen (720 px work area) that put the
+title bar 80 px above the top edge, leaving no way to move or close it. Placement is now clamped to
+the work area of the screen it opens on, remembered per screen, and repaired if a monitor is
+removed.
