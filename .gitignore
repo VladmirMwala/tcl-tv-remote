@@ -1,0 +1,9 @@
+# Local, per-installation files: created at runtime, never committed.
+tv-config.json
+tv-window.json
+TvRemote-error.log
+restore-points/
+captures/
+scrcpy/
+*.lnk
+test-results.xml

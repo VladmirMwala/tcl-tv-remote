@@ -1,0 +1,15 @@
+* text=auto
+*.ps1  text eol=crlf
+*.psd1 text eol=crlf
+*.cmd  text eol=crlf
+*.bat  text eol=crlf
+*.vbs  text eol=crlf
+*.png  binary
+*.ico  binary
+*.jpg  binary
+*.mp4  binary
+*.mkv  binary
+*.apk  binary
+*.exe  binary
+*.dll  binary
+*.lnk  binary
