@@ -1,0 +1,15 @@
+Dexopt state:
+  [com.example.home]
+    Instruction Set: arm
+      path: /data/app/com.example.home-1/base.apk
+      status: /data/app/com.example.home-1/oat/arm/base.odex[status=kOatUpToDate, co
+      mpilation_filter=quicken]
+  [com.example.player]
+    Instruction Set: arm
+      path: /data/app/com.example.player-1/base.apk
+      status: /data/app/com.example.player-1/oat/arm/base.odex[status=kOatUpToDate, compilation_filter=speed-profile]
+  [com.example.tool]
+    Instruction Set: arm
+      path: /system/app/Tool/Tool.apk
+      status: /system/app/Tool/oat/arm/Tool.odex[status=kOatUpToDate, compilation_filter=spee
+      d]

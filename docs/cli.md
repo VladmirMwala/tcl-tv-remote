@@ -55,6 +55,20 @@ Aliases: `select`/`center` = `ok`, `vol+`/`vol-`, `ch+`/`ch-`, `source` = `input
 | `tv animations [normal\|fast\|off]` | menu animation speed (`fast` = half length) |
 | `tv reboot` | restart the TV (asks first) |
 
+## Speed
+
+| Command | Does |
+|---|---|
+| `tv health` | free memory, real CPU use, storage, apps not optimized, animations, uptime |
+| `tv speedup` | **optimize everything**: free memory, optimize apps, clear caches, fast animations (if still default) |
+| `tv boost` | close background (cached) apps; the app on screen and system services are untouched |
+| `tv optimize` | compile apps Android hasn't optimized since their last update (`speed-profile`, ~1 min/app) |
+| `tv clean` | clear app caches (frees storage; apps keep data and logins) |
+| `tv memory` | apps and processes holding memory, with their state |
+| `tv close <app>` | close (force-stop) one app; system processes are refused |
+| `tv refresh [app\|home]` | restart the app on screen (default), or the home screen |
+| `tv fav [add <app>]` | list quick-launch favourites, or pin an app (first four are buttons / Ctrl+1-4) |
+
 ## Screen
 
 | Command | Does |

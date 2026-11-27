@@ -171,6 +171,64 @@ Describe 'Read-TvPackages' {
   }
 }
 
+Describe 'Speed: parsing' {
+  It 'reads available memory from /proc/meminfo' {
+    ConvertFrom-TvProcMeminfo @('MemTotal:        1930332 kB', 'MemFree:           47776 kB', 'MemAvailable:     763904 kB') | Should -Be 746
+  }
+
+  It 'falls back to MemFree + Cached on old kernels' {
+    ConvertFrom-TvProcMeminfo @('MemFree:  102400 kB', 'Cached:  204800 kB') | Should -Be 300
+  }
+
+  It 'computes CPU busy time from two /proc/stat samples' {
+    # 100 jiffies elapsed: 30 user, 10 system, 50 idle, 10 iowait -> 40% busy
+    Measure-TvCpuBusy 'cpu  1000 0 500 8000 100 0 0 0 0 0' 'cpu  1030 0 510 8050 110 0 0 0 0 0' | Should -Be 40
+  }
+
+  It 'reads compile filters even when dumpsys wraps lines mid-word' {
+    $map = ConvertFrom-TvDexopt (Get-Content (Join-Path $PSScriptRoot 'fixtures\dexopt.txt'))
+    $map['com.example.home'] | Should -Be 'quicken'
+    $map['com.example.player'] | Should -Be 'speed-profile'
+    $map['com.example.tool'] | Should -Be 'speed'
+  }
+
+  It 'lists processes by memory from dumpsys meminfo' {
+    $p = @(ConvertFrom-TvMeminfoProcesses (Get-Content (Join-Path $PSScriptRoot 'fixtures\meminfo.txt')))
+    $p.Count | Should -Be 5
+    $p[0].Process | Should -Be 'com.example.home'
+    $p[0].Pid | Should -Be 10513
+    $p[0].Kb | Should -Be 87350
+    $p[3].Process | Should -Be 'com.example.search:search'
+  }
+
+  It 'reads process states, including status columns that contain spaces' {
+    $s = ConvertFrom-TvProcessStates (Get-Content (Join-Path $PSScriptRoot 'fixtures\activity-processes.txt'))
+    $s.Count | Should -Be 4
+    $s[1586].Persistent | Should -BeTrue
+    $s[10513].Reason | Should -Be 'top-activity'
+    $s[21268].Type | Should -Be 'cch+2'
+  }
+}
+
+Describe 'Speed: process states' {
+  It 'protects system processes' {
+    (Get-TvProcessState $null).Closable | Should -BeFalse
+    (Get-TvProcessState @{ Type = 'pers'; Reason = 'fixed'; Persistent = $true }).Label | Should -Be 'System (always running)'
+  }
+
+  It 'labels app states in plain language' {
+    (Get-TvProcessState @{ Type = 'fore'; Reason = 'top-activity'; Persistent = $false }).Label | Should -Be 'On screen'
+    (Get-TvProcessState @{ Type = 'cch+2'; Reason = 'cch-empty'; Persistent = $false }).Label | Should -Be 'Cached (idle)'
+    (Get-TvProcessState @{ Type = 'prcp'; Reason = 'fg-service'; Persistent = $false }).Label | Should -Be 'Foreground service'
+    (Get-TvProcessState @{ Type = 'svc'; Reason = 'started-services'; Persistent = $false }).Label | Should -Be 'Background service'
+  }
+
+  It 'treats quicken as not optimized and speed-profile as optimized' {
+    $script:TvUnoptimizedFilters | Should -Contain 'quicken'
+    $script:TvUnoptimizedFilters | Should -Not -Contain 'speed-profile'
+  }
+}
+
 Describe 'No TV configured' {
   BeforeEach { $script:savedDevice = $script:TvDevice; $script:TvDevice = $null }
   AfterEach { $script:TvDevice = $script:savedDevice }

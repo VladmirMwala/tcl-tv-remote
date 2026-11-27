@@ -1,0 +1,12 @@
+Applications Memory Usage (in Kilobytes):
+Uptime: 9237000 Realtime: 9237000
+
+Total PSS by process:
+     87,350K: com.example.home (pid 10513 / activities)
+     78,322K: com.example.services (pid 2394)
+     53,421K: system (pid 1586)
+     24,371K: com.example.search:search (pid 21268)
+     19,251K: dtv_svc (pid 1521)
+
+Total PSS by OOM adjustment:
+     53,421K: System

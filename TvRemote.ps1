@@ -2,7 +2,7 @@
 # -Snapshot <png> renders the window to an image after it has loaded, then closes (for testing).
 # -WindowStateFile <json> (testing) reads the window placement from that file and never saves it.
 # -DemoAddress <ip:port> (screenshots) shows that address instead of the real one in the snapshot.
-param([string]$Snapshot, [int]$SnapshotTab = 0, [string]$SnapshotAction, [string]$WindowStateFile, [string]$DemoAddress)
+param([string]$Snapshot, [int]$SnapshotTab = 0, [string]$SnapshotAction, [string]$WindowStateFile, [string]$DemoAddress, [int]$SnapshotDelay = 12)
 Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, System.Xaml
 $ErrorLogPath = Join-Path $PSScriptRoot 'TvRemote-error.log'
 
@@ -219,8 +219,10 @@ $LibPath = Join-Path $PSScriptRoot 'TvRemoteLib.ps1'
             <Button Tag="k:blue" Background="#1D4ED8" MinHeight="14" Padding="0,5"/>
           </UniformGrid>
 
+          <UniformGrid x:Name="QuickLaunch" Columns="2" Margin="0,6,0,0"/>
+
           <TextBlock Style="{StaticResource Hint}" Margin="3,10,3,0"
-                     Text="Hold rewind/fast-forward, the arrows, volume or channel to keep going until you let go. Keyboard: arrows, Enter OK, Esc Back, H Home, M Menu, +/- volume, Space play/pause."/>
+                     Text="Hold rewind/fast-forward, arrows, volume or channel to keep going. Keyboard: arrows, Enter OK, Esc Back, H Home, M Menu, +/- volume, Space play/pause, Ctrl+1-4 quick launch."/>
         </StackPanel>
         </ScrollViewer>
       </Border>
@@ -238,6 +240,7 @@ $LibPath = Join-Path $PSScriptRoot 'TvRemoteLib.ps1'
             <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Margin="0,6,0,0">
               <Button Tag="a:app-open" Style="{StaticResource Accent}" Content="Open on TV"/>
               <Button Tag="a:app-stop" Content="Force stop"/>
+              <Button Tag="a:fav-pin" Content="Pin to quick launch"/>
               <TextBlock Style="{StaticResource Hint}" VerticalAlignment="Center" Text="Double-click an app to open it."/>
             </StackPanel>
             <ListBox x:Name="AppList" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
@@ -360,6 +363,74 @@ $LibPath = Join-Path $PSScriptRoot 'TvRemoteLib.ps1'
           </DockPanel>
         </TabItem>
 
+        <TabItem Header="Speed">
+          <ScrollViewer VerticalScrollBarVisibility="Auto">
+          <StackPanel>
+            <DockPanel Margin="0,8,0,0">
+              <Button DockPanel.Dock="Right" Tag="a:health" VerticalAlignment="Top" Content="Refresh"/>
+              <TextBlock x:Name="HealthText" FontFamily="Consolas" FontSize="12" Foreground="#C9D1DB" TextWrapping="Wrap" Margin="3" Text="Checking the TV..."/>
+            </DockPanel>
+
+            <TextBlock Style="{StaticResource H}" Text="Speed up"/>
+            <TextBlock Style="{StaticResource Hint}" Text="Safe to run any time. Nothing here deletes app data or logins."/>
+            <WrapPanel>
+              <Button Tag="a:optimize-all" Style="{StaticResource Accent}" ToolTip="Free memory, optimize apps, clear caches, fast animations (if still at the default)">
+                <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Glyph}" FontSize="14" Text="&#xE945;" Margin="0,0,8,0"/><TextBlock Text="Optimize everything" FontWeight="SemiBold"/></StackPanel>
+              </Button>
+              <Button Tag="a:boost" Content="Free memory" ToolTip="Closes background apps; the app on screen is not touched"/>
+              <Button Tag="a:optimize" Content="Optimize apps" ToolTip="Compiles apps Android hasn't optimized since their last update"/>
+              <Button Tag="a:clean" Content="Clear app caches" ToolTip="Frees storage; apps keep their data and logins"/>
+            </WrapPanel>
+            <TextBlock Style="{StaticResource Hint}" Text="Optimize everything = free memory + optimize apps + clear caches + fast animations. Free memory closes background apps (they reopen a little slower next time). Optimize apps compiles apps after updates, as Android's overnight maintenance would (about a minute per app; the TV stays usable)."/>
+
+            <DockPanel Margin="0,16,0,6">
+              <Button DockPanel.Dock="Right" Tag="a:mem-refresh" Content="Refresh"/>
+              <Button DockPanel.Dock="Right" Tag="a:mem-close" Style="{StaticResource Danger}" Content="Close selected app"/>
+              <TextBlock x:Name="MemTitle" Style="{StaticResource H}" Margin="3,0,0,0" VerticalAlignment="Center" Text="Apps using memory"/>
+            </DockPanel>
+            <Grid Margin="14,0,14,0">
+              <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="80"/><ColumnDefinition Width="170"/></Grid.ColumnDefinitions>
+              <TextBlock Text="App / process" Foreground="#8B93A1" FontSize="12"/>
+              <TextBlock Grid.Column="1" Text="Memory" TextAlignment="Right" Foreground="#8B93A1" FontSize="12"/>
+              <TextBlock Grid.Column="2" Text="State" Margin="16,0,0,0" Foreground="#8B93A1" FontSize="12"/>
+            </Grid>
+            <ListBox x:Name="MemList" Height="260" HorizontalContentAlignment="Stretch" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+              <ListBox.ItemTemplate>
+                <DataTemplate>
+                  <Grid>
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="80"/><ColumnDefinition Width="170"/></Grid.ColumnDefinitions>
+                    <StackPanel>
+                      <TextBlock Text="{Binding Name}" Foreground="{Binding Color}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                      <TextBlock Text="{Binding Process}" Foreground="#8B93A1" FontSize="11" TextTrimming="CharacterEllipsis"/>
+                    </StackPanel>
+                    <TextBlock Grid.Column="1" Text="{Binding MemText}" Foreground="{Binding Color}" TextAlignment="Right" VerticalAlignment="Center"/>
+                    <TextBlock Grid.Column="2" Text="{Binding State}" Foreground="{Binding Color}" Margin="16,0,0,0" VerticalAlignment="Center"/>
+                  </Grid>
+                </DataTemplate>
+              </ListBox.ItemTemplate>
+            </ListBox>
+            <TextBlock Style="{StaticResource Hint}" Text="Grey rows are part of the TV's system and can't be closed. Closing an app stops it until you open it again; background services may restart themselves."/>
+
+            <TextBlock Style="{StaticResource H}" Text="Refresh"/>
+            <WrapPanel>
+              <Button Tag="a:refresh-app" Content="Restart the app on screen" ToolTip="Force-stops the app you're watching and opens it again"/>
+              <Button Tag="a:refresh-home" Content="Refresh home screen" ToolTip="Restarts the home screen app"/>
+              <Button Tag="a:reboot" Style="{StaticResource Danger}" Content="Restart TV"/>
+            </WrapPanel>
+            <TextBlock Style="{StaticResource Hint}" Text="Use these when an app freezes or the home screen gets slow. A full restart also frees memory held by apps that won't close."/>
+
+            <TextBlock Style="{StaticResource H}" Text="Menu animations"/>
+            <TextBlock Style="{StaticResource Hint}" Text="Fast halves every menu and app transition, so the TV feels quicker. Off can make some apps look abrupt."/>
+            <WrapPanel>
+              <Button Tag="a:anim:normal" Content="Normal"/><Button Tag="a:anim:fast" Style="{StaticResource Accent}" Content="Fast (0.5x)"/><Button Tag="a:anim:off" Content="Off"/>
+            </WrapPanel>
+
+            <TextBlock Style="{StaticResource H}" Text="Faster control"/>
+            <TextBlock Style="{StaticResource Hint}" Text="Quick launch: the app buttons under the remote open your favourite apps in one click, or press Ctrl+1 to Ctrl+4. Pin any app from the Apps tab. Hold rewind, fast-forward, arrows or volume to keep them going."/>
+          </StackPanel>
+          </ScrollViewer>
+        </TabItem>
+
         <TabItem Header="Keys">
           <ScrollViewer VerticalScrollBarVisibility="Auto">
           <StackPanel>
@@ -439,12 +510,6 @@ $LibPath = Join-Path $PSScriptRoot 'TvRemoteLib.ps1'
               <Slider x:Name="VolSlider" Minimum="0" Maximum="100" IsSnapToTickEnabled="True" TickFrequency="1" VerticalAlignment="Center" Margin="3,0"/>
             </DockPanel>
 
-            <TextBlock Style="{StaticResource H}" Text="Menu animations"/>
-            <TextBlock Style="{StaticResource Hint}" Text="Fast halves every menu and app transition, so the TV feels quicker. Off can make some apps look abrupt."/>
-            <WrapPanel>
-              <Button Tag="a:anim:normal" Content="Normal"/><Button Tag="a:anim:fast" Style="{StaticResource Accent}" Content="Fast (0.5x)"/><Button Tag="a:anim:off" Content="Off"/>
-            </WrapPanel>
-
             <TextBlock Style="{StaticResource H}" Text="Open a TV settings page"/>
             <WrapPanel>
               <Button Tag="s:main" Content="Settings"/><Button Tag="s:wifi" Content="Network"/><Button Tag="s:display" Content="Display"/>
@@ -494,7 +559,7 @@ function Confirm-Ui([string]$Text) {
 }
 
 # Background work: runs TvRemoteLib functions off the UI thread; results come back via $OnDone.
-$pool = [runspacefactory]::CreateRunspacePool(1, 3); $pool.Open()
+$pool = [runspacefactory]::CreateRunspacePool(1, 4); $pool.Open()
 $script:Jobs = New-Object System.Collections.ArrayList
 function Start-TvTask([string]$Label, [scriptblock]$Work, [object[]]$ArgList = @(), [scriptblock]$OnDone) {
   $code = "param(`$__lib, `$__dev, `$a) . `$__lib; Set-TvDevice `$__dev -NoSave
@@ -546,7 +611,7 @@ function Update-Status {
     if ($on -and -not $script:WasOnline) {
       Write-Log "Connected to $($script:TvDevice)."
       Open-TvShell
-      Invoke-Action 'apps'; Invoke-Action 'vol-get'; Invoke-Action 'info'
+      Invoke-Action 'apps'; Invoke-Action 'vol-get'; Invoke-Action 'info'; Invoke-Action 'health'; Invoke-Action 'mem-refresh'
     } elseif (-not $on -and ($script:WasOnline -or -not $script:OfflineNoted)) {
       if (-not $script:TvDevice) { Write-Log "Enter your TV's IP address at the top right and press Connect (network debugging must be on)." }
       else { Write-Log "The TV is off or not reachable at $($script:TvDevice). Press 'Turn on' to wake it." }
@@ -558,6 +623,21 @@ function Update-Status {
 }
 
 function Update-PointList { $ui.PointList.ItemsSource = @(Get-TvRestorePoints) }
+
+# Quick-launch buttons under the remote: the first 4 favourites (Ctrl+1..4).
+function Update-QuickLaunch {
+  $ui.QuickLaunch.Children.Clear()
+  $i = 0
+  foreach ($pkg in @($script:TvFavorites) | Select-Object -First 4) {
+    $name = Get-TvAppName $pkg
+    $b = New-Object Windows.Controls.Button
+    $b.Content = $name; $b.Tag = "a:fav-open:$i"; $b.Padding = New-Object Windows.Thickness 6, 6, 6, 6
+    $b.ToolTip = "Open $name (Ctrl+$($i + 1))"
+    $b.Add_Click({ Invoke-Tag $this.Tag })
+    [void]$ui.QuickLaunch.Children.Add($b)
+    $i++
+  }
+}
 
 function Open-Guide([string]$Name) {
   $p = Join-Path $script:TvRoot "docs\$Name"
@@ -793,6 +873,59 @@ function Invoke-Action([string]$Action) {
       }
     }
     'net-conns' { Show-NetConnections }
+    'health' {
+      Start-TvTask '' { $h = Get-TvHealth; foreach ($k in $h.Keys) { '{0,-14} {1}' -f $k, $h[$k] } } -OnDone {
+        param($l)
+        $ui.HealthText.Text = ($l -join "`n")
+        $n = ($l | Where-Object { $_ -like 'Not optimized *' }) -replace '^Not optimized\s+', ''
+        if ($n -and $n -ne 'none' -and -not $script:OptimizeHinted) { Write-Log "$(($n -split ':')[0]) app(s) aren't optimized since their last update: Speed tab > Optimize apps makes them faster."; $script:OptimizeHinted = $true }
+      }
+    }
+    'boost'    { Start-TvTask 'Freeing memory' { Invoke-TvBoost } -OnDone { param($l) $l | ForEach-Object { Write-Log $_ }; Invoke-Action 'health'; Invoke-Action 'mem-refresh' } }
+    'optimize' { Start-TvTask 'Optimizing apps (about a minute per app; the TV stays usable)' { Optimize-TvApps } -OnDone { param($l) $l | ForEach-Object { Write-Log $_ }; Invoke-Action 'health' } }
+    'optimize-all' {
+      Start-TvTask 'Optimizing everything (apps take about a minute each; the TV stays usable)' { Invoke-TvOptimizeAll } -OnDone {
+        param($l) $l | ForEach-Object { Write-Log $_ }; Invoke-Action 'health'; Invoke-Action 'mem-refresh'
+      }
+    }
+    'clean'    { Start-TvTask 'Clearing app caches' { Invoke-TvCacheClean } -OnDone { param($l) $l | ForEach-Object { Write-Log $_ }; Invoke-Action 'health' } }
+    'mem-refresh' {
+      $ui.MemTitle.Text = 'Apps using memory (loading...)'
+      Start-TvTask '' { $free = Get-TvFreeRam; "FREE|$free"; foreach ($r in Get-TvMemoryUsage) { "M|$($r.Name)|$($r.Process)|$($r.MB)|$($r.State)|$($r.Closable)" } } -OnDone {
+        param($l)
+        $free = ''; $rows = foreach ($x in $l) {
+          if ($x -like 'FREE|*') { $free = ($x -split '\|')[1]; continue }
+          if ($x -notlike 'M|*') { Write-Log $x; continue }
+          $p = $x -split '\|'; $closable = $p[5] -eq 'True'
+          [pscustomobject]@{ Name = $p[1]; Process = $p[2]; MB = [double]$p[3]; MemText = ('{0:N1} MB' -f [double]$p[3]); State = $p[4]; Closable = $closable
+                             Color = $(if (-not $closable) { '#8B93A1' } elseif ($p[4] -eq 'On screen') { '#93C5FD' } else { '#E6E8EB' }) }
+        }
+        $sel = if ($ui.MemList.SelectedItem) { $ui.MemList.SelectedItem.Process } else { $null }
+        $ui.MemList.ItemsSource = @($rows)
+        if ($sel) { $ui.MemList.SelectedItem = @($rows) | Where-Object { $_.Process -eq $sel } | Select-Object -First 1 }
+        $ui.MemTitle.Text = "Apps using memory ({0:N0} MB in {1} processes, {2} MB free)" -f (@($rows) | Measure-Object MB -Sum).Sum, @($rows).Count, $free
+      }
+    }
+    'mem-close' {
+      $sel = $ui.MemList.SelectedItem
+      if (-not $sel) { Write-Log 'Select an app in the memory list first.'; return }
+      if (-not $sel.Closable) { Write-Log "$($sel.Name) is part of the TV's system and can't be closed."; return }
+      if ($sel.State -eq 'On screen' -and -not (Confirm-Ui "$($sel.Name) is on screen right now. Close it?")) { return }
+      Start-TvTask "Closing $($sel.Name)" { Stop-TvProcessApp $a[0] } @($sel.Process) -OnDone { param($l) $l | ForEach-Object { Write-Log $_ }; Invoke-Action 'mem-refresh' }
+    }
+    'refresh-app'  { Start-TvTask 'Restarting the app on screen' { Restart-TvForegroundApp } }
+    'refresh-home' { Start-TvTask 'Refreshing the home screen' { Restart-TvHome } }
+    'fav-pin' {
+      $sel = $ui.AppList.SelectedItem
+      if (-not $sel) { Write-Log 'Select an app first.'; return }
+      [void](Add-TvFavorite $sel.Package); Update-QuickLaunch
+      Write-Log "$($sel.Name) pinned to quick launch (Ctrl+1)."
+    }
+    'fav-open' {
+      $pkg = @($script:TvFavorites)[[int]$param]
+      if (-not $pkg) { return }
+      Start-TvTask "Opening $(Get-TvAppName $pkg)" { $app = Start-TvApp $a[0]; if (-not $app) { "Couldn't open $($a[0])." } } @($pkg)
+    }
     'anim' {
       Start-TvTask "Setting menu animations to $param" { "Animations: $(Set-TvAnimationSpeed $a[0])" } @($param) -OnDone {
         param($l) $l | ForEach-Object { Write-Log $_ }; Invoke-Action 'info'
@@ -861,6 +994,12 @@ foreach ($b in Get-Descendants $win | Where-Object { $_ -is [Windows.Controls.Bu
 }
 
 $ui.AppList.Add_MouseDoubleClick({ Invoke-Action 'app-open' })
+# Opening the Speed tab refreshes its health report and memory list (SelectionChanged also
+# bubbles up from the lists inside the tabs, so only react to the tab control itself).
+$ui.Tabs.Add_SelectionChanged({
+  param($s, $e)
+  if ($e.OriginalSource -eq $ui.Tabs -and $ui.Tabs.SelectedItem.Header -eq 'Speed' -and $script:WasOnline) { Invoke-Action 'health'; Invoke-Action 'mem-refresh' }
+})
 $ui.NetList.Add_MouseDoubleClick({ Show-NetConnections })
 $ui.TypeBox.Add_KeyDown({ param($s, $e) if ($e.Key -eq 'Return') { Invoke-Action 'type'; $e.Handled = $true } })
 $ui.UrlBox.Add_KeyDown({ param($s, $e) if ($e.Key -eq 'Return') { Invoke-Action 'url'; $e.Handled = $true } })
@@ -878,6 +1017,10 @@ $keyMap = @{
 }
 $win.Add_PreviewKeyDown({
   param($s, $e)
+  # Ctrl+1..4: quick launch, from anywhere in the window.
+  if ([Windows.Input.Keyboard]::Modifiers -eq 'Control' -and "$($e.Key)" -match '^(D|NumPad)([1-4])$') {
+    Invoke-Action "fav-open:$([int]$Matches[2] - 1)"; $e.Handled = $true; return
+  }
   $f = [Windows.Input.Keyboard]::FocusedElement
   if ($f -is [Windows.Controls.TextBox] -or $f -is [Windows.Controls.ListBoxItem] -or $f -is [Windows.Controls.ListBox] -or $f -is [Windows.Controls.Slider]) { return }
   if ([Windows.Input.Keyboard]::Modifiers -ne 'None') { return }
@@ -994,7 +1137,7 @@ $win.Add_ContentRendered({ Repair-WindowPlacement; $placementTimer.Start() })
 
 if ($Snapshot) {
   $snapTimer = New-Object Windows.Threading.DispatcherTimer
-  $snapTimer.Interval = [TimeSpan]::FromSeconds(12)
+  $snapTimer.Interval = [TimeSpan]::FromSeconds($SnapshotDelay)
   $snapTimer.Add_Tick({
     $snapTimer.Stop()
     if ($DemoAddress) {   # documentation screenshots: show an example address instead of the real one
@@ -1024,6 +1167,7 @@ if ($Snapshot) {
 
 $ui.DeviceBox.Text = $script:TvDevice
 Update-PointList
+Update-QuickLaunch
 Write-Log 'TCL TV Remote started.'
 $jobTimer.Start(); $statusTimer.Start()
 Update-Status

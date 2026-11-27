@@ -54,6 +54,17 @@ NETWORK
   tv net history               per-app totals from Android's history (months)
   tv net connections [app]     open connections, optionally for one app
 
+SPEED
+  tv health                    free memory, real CPU use, storage, apps not optimized
+  tv speedup                   optimize everything: free memory, optimize apps, clear caches, fast animations
+  tv memory                    apps and processes holding memory, with their state
+  tv close <app>               close (force-stop) one app; system processes are refused
+  tv boost                     close background apps to free memory (app on screen untouched)
+  tv optimize                  compile apps Android hasn't optimized since their last update
+  tv clean                     clear app caches (frees storage; apps keep data and logins)
+  tv refresh [app|home]        restart the frozen app on screen, or the home screen
+  tv fav [add <app>]           quick-launch favourites (first 4 are buttons in the app)
+
 TV SETTINGS
   tv settings [page]           pages: $($script:TvSettingsPages.Keys -join ', ')
   tv info                      model, power, memory, storage, app on screen
@@ -108,6 +119,26 @@ try {
     'hold'    {
       $secs = if ($Rest.Count -ge 2 -and $Rest[1] -match '^\d+(\.\d+)?$') { [double]$Rest[1] } else { 3 }
       "Holding $arg1 for $secs s..."; Invoke-TvHold $arg1 $secs; 'Released.'
+    }
+    'health'  { $h = Get-TvHealth; foreach ($k in $h.Keys) { '{0,-14} {1}' -f $k, $h[$k] } }
+    'boost'   { Invoke-TvBoost }
+    'optimize' { 'Optimizing apps (about a minute per app; the TV stays usable)...'; Optimize-TvApps }
+    'speedup' { 'Optimizing everything (optimizing apps takes about a minute per app; the TV stays usable)...'; Invoke-TvOptimizeAll }
+    'memory'  {
+      $m = @(Get-TvMemoryUsage)
+      "Total: {0:N0} MB in {1} processes. Free: {2} MB." -f ($m | Measure-Object MB -Sum).Sum, $m.Count, (Get-TvFreeRam)
+      $m | Select-Object -First 30 | Format-Table Name, @{ n = 'MB'; e = { '{0:N1}' -f $_.MB }; a = 'right' }, State, Process -AutoSize | Out-String -Width 200
+    }
+    'close'   {
+      $q = $all
+      $row = Get-TvMemoryUsage | Where-Object { $_.Process -eq $q -or $_.Package -eq $q -or $_.Name -like "*$q*" } | Select-Object -First 1
+      if ($row) { Stop-TvProcessApp $row.Process } else { "No running app matches '$q'. See 'tv memory'." }
+    }
+    'clean'   { Invoke-TvCacheClean }
+    'refresh' { if ($arg1 -eq 'home') { Restart-TvHome } else { Restart-TvForegroundApp } }
+    'fav'     {
+      if ($arg1 -eq 'add' -and $Rest.Count -ge 2) { [void](Add-TvFavorite (Find-TvApp (($Rest | Select-Object -Skip 1) -join ' ')).Package) }
+      $i = 0; foreach ($p in $script:TvFavorites) { $i++; "Ctrl+$i  $(Get-TvAppName $p)  ($p)" }
     }
     'on'      { 'Waking the TV...'; Start-TvWake }
     'off'     { Stop-TvPower }

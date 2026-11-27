@@ -1,0 +1,6 @@
+ACTIVITY MANAGER RUNNING PROCESSES (dumpsys activity processes)
+  Process LRU list (sorted by oom_adj, 31 total, non-act at 2, non-svc at 2):
+    PERS #30: sys   F/ /PER  trm:15 1586:system/1000 (fixed)
+    Proc # 0: fore  T/A/TOP  trm:15 10513:com.example.home/u0a25 (top-activity)
+    Proc # 1: vis   F/ /BFGS trm:15 2394:com.example.services/u0a9 (service)
+    Proc # 4: cch+2 B/ /CEM  trm:15 21268:com.example.search:search/u0a17 (cch-empty)

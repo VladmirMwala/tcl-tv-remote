@@ -21,6 +21,8 @@ TVs work after a few settings changes; see [Using it with a different TV](docs/o
 | **Remote** | D-pad, OK, back/home/menu, volume, channels, media and colour keys, plus every TCL remote button (HDMI 1-4, quick menu, guide, subtitles...). Keys arrive in ~0.2 s because they are injected as the remote's own scan codes, not via Android's slow `input` command. |
 | **Press and hold** | Rewind, fast-forward, arrows, volume and channel repeat for as long as you hold them, like the real remote. Works with the mouse and the PC keyboard. |
 | **Turn on from the PC** | Wake-on-LAN wakes the TV's network, then an Android wake key turns the screen on (~4-8 s from deep standby). The TV only wakes when you press the button. |
+| **Speed** | *Optimize everything* in one click: free memory, compile apps Android hasn't optimized since their last update (they open and run faster), clear caches, faster animations. A live list of the apps holding memory with their state, closing an app, restarting a frozen app or the home screen, and a health report with real CPU use. |
+| **Quick launch** | Four favourite-app buttons under the remote and Ctrl+1-4; pin any app from the Apps tab. |
 | **Network monitor** | Live per-app download/upload speeds, months of per-app history from Android's own records, and each app's open connections with host names. Apps that upload more than they download are flagged. |
 | **Restore points** | Snapshot packages, settings, permissions, launcher and display overrides; diff the TV against any snapshot; roll back with a dry run first. |
 | **Mirror and capture** | Mirror the TV in a window with [scrcpy](https://github.com/Genymobile/scrcpy), take screenshots, record the screen. |
@@ -30,9 +32,11 @@ TVs work after a few settings changes; see [Using it with a different TV](docs/o
 
 ## Screenshots
 
-| Device: power, volume, animations, settings | Restore points |
+| Speed: optimize, memory by app, refresh | Restore points |
 |---|---|
-| ![Device tab](docs/images/app-device.png) | ![Restore points tab](docs/images/app-restore-points.png) |
+| ![Speed tab](docs/images/app-speed.png) | ![Restore points tab](docs/images/app-restore-points.png) |
+| **Device: power, volume, settings** | **Keys: every remote button** |
+| ![Device tab](docs/images/app-device.png) | ![Keys tab](docs/images/app-keys.png) |
 | **Screen: mirror and capture** | **Type and cast** |
 | ![Screen tab](docs/images/app-screen.png) | ![Type and cast tab](docs/images/app-type-cast.png) |
 
@@ -63,6 +67,8 @@ Take a first restore point before changing anything: `.\tv restorepoint first`.
 .\tv youtube https://youtu.be/... # play a YouTube link on the TV
 .\tv search "cooking shows"       # type into the focused search box + Enter
 .\tv on  /  .\tv off              # wake from standby / standby
+.\tv speedup                      # optimize everything (memory, apps, caches, animations)
+.\tv memory                       # apps holding memory, with their state
 .\tv net                          # live per-app network speeds
 .\tv net history                  # per-app totals for the last months
 .\tv restorepoint before-test     # snapshot the TV

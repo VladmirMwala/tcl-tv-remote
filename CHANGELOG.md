@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.1.0 - 2026-11-28
+
+- **Speed tab**: *Optimize everything* (free memory, optimize apps, clear caches, fast animations),
+  plus each step on its own; a health report with real CPU use; a live list of apps holding memory
+  with their state and a *Close selected app* button (system processes protected); restart the app
+  on screen or the home screen.
+- **Optimize apps** compiles apps Android hasn't optimized since their last update
+  (`speed-profile`), the way its idle maintenance would.
+- **Quick launch**: four favourite-app buttons under the remote, Ctrl+1-4, pin from the Apps tab.
+- CLI: `tv health`, `tv speedup`, `tv boost`, `tv optimize`, `tv clean`, `tv memory`, `tv close`,
+  `tv refresh`, `tv fav`.
+- Free memory is read from `/proc/meminfo` (instant) instead of `dumpsys meminfo` (~5 s).
+- Animation controls moved from the Device tab to the Speed tab.
+
 ## 1.0.0 - 2026-11-16
 
 First public release.

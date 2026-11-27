@@ -15,6 +15,9 @@ $script:TvRemoteInput = '/dev/input/event0'
 $script:TvVideoEncoder = $null  # scrcpy --video-encoder (e.g. OMX.MTK.VIDEO.ENCODER.AVC); $null lets scrcpy choose
 $script:TvKeyOverrides = $null  # "remoteKeys" in tv-config.json: { "name": scancode } for TVs with a different layout
 $script:TvConfigExtra = [ordered]@{}   # unknown keys in tv-config.json, kept when the file is rewritten
+# Quick-launch buttons (packages), "favorites" in tv-config.json. Missing apps are skipped.
+$script:TvDefaultFavorites = @('com.google.android.youtube.tv', 'com.netflix.ninja', 'com.tcl.tv', 'com.android.vending')
+$script:TvFavorites = $script:TvDefaultFavorites
 # All TV-specific values live in tv-config.json; see docs/other-tvs.md.
 if (Test-Path $script:TvConfigPath) {
   try {
@@ -26,6 +29,7 @@ if (Test-Path $script:TvConfigPath) {
         'remoteInput'  { $script:TvRemoteInput = $p.Value }
         'videoEncoder' { $script:TvVideoEncoder = $p.Value }
         'remoteKeys'   { $script:TvKeyOverrides = $p.Value }
+        'favorites'    { $script:TvFavorites = @($p.Value) }
         default        { $script:TvConfigExtra[$p.Name] = $p.Value }
       }
     }
@@ -67,6 +71,10 @@ $script:TvAppNames = @{
   'com.tcl.imageplayer' = 'Photo Player'; 'com.tcl.audioplayer' = 'Music Player'; 'com.google.android.tvlauncher' = 'Home'
   'com.tcl.partnercustomizer' = 'TCL T-Key'; 'com.tcl.tvweishi' = 'TV Guard'
   'com.google.android.apps.mediashell' = 'Chromecast'; 'com.google.android.gms' = 'Google Play services'
+  'com.google.android.tv.remote.service' = 'Remote service'; 'com.tcl.settings' = 'TCL Settings'
+  'com.google.android.tvrecommendations' = 'Recommendations'; 'com.tcl.versionUpdateApp' = 'TCL Updater'
+  'com.android.systemui' = 'System UI'; 'com.google.android.tts' = 'Text-to-speech'
+  'com.google.android.backdrop' = 'Screensaver'; 'com.google.android.webview' = 'WebView'
   'com.google.android.music' = 'Play Music'; 'com.google.android.play.games' = 'Play Games'; 'tv.wuaki.apptv' = 'Rakuten TV'
 }
 
@@ -88,6 +96,7 @@ function Save-TvConfig {
   $cfg = [ordered]@{ device = $script:TvDevice; mac = $script:TvMac; remoteInput = $script:TvRemoteInput }
   if ($script:TvVideoEncoder) { $cfg.videoEncoder = $script:TvVideoEncoder }
   if ($script:TvKeyOverrides) { $cfg.remoteKeys = $script:TvKeyOverrides }
+  if (Compare-Object @($script:TvFavorites) @($script:TvDefaultFavorites) -SyncWindow 0) { $cfg.favorites = @($script:TvFavorites) }
   foreach ($k in $script:TvConfigExtra.Keys) { $cfg[$k] = $script:TvConfigExtra[$k] }
   Save-Json $cfg $script:TvConfigPath
 }
@@ -358,6 +367,207 @@ function Get-TvInfo {
 }
 
 function Restart-Tv { Invoke-Tv 'reboot' | Out-Null }
+
+# --- Speed and maintenance ---------------------------------------------------------
+# All of these are safe and need no restore point: closing background apps (they restart on
+# demand), clearing caches (apps keep their data), and compiling apps the way Android's own
+# idle maintenance would. None of them touches the app on screen except "restart app".
+
+# Available memory in MB from /proc/meminfo (instant; `dumpsys meminfo` takes ~5 s on this chip).
+# Uses MemAvailable, the kernel's estimate of memory usable without swapping; older kernels lack
+# it, so fall back to MemFree + Cached.
+function ConvertFrom-TvProcMeminfo([string[]]$Lines) {
+  $kb = @{}
+  foreach ($l in $Lines) { if ($l -match '^(\w+):\s+(\d+)') { $kb[$Matches[1]] = [long]$Matches[2] } }
+  $avail = if ($kb.ContainsKey('MemAvailable')) { $kb['MemAvailable'] } else { $kb['MemFree'] + $kb['Cached'] }
+  [int]($avail / 1024)
+}
+
+# CPU busy percentage from two "cpu ..." lines of /proc/stat taken a moment apart.
+function Measure-TvCpuBusy([string]$First, [string]$Second) {
+  $a = @(($First -split '\s+')[1..7] | ForEach-Object { [long]$_ })
+  $b = @(($Second -split '\s+')[1..7] | ForEach-Object { [long]$_ })
+  $d = 0..6 | ForEach-Object { $b[$_] - $a[$_] }
+  $total = ($d | Measure-Object -Sum).Sum
+  if ($total -le 0) { return 0 }
+  [int][Math]::Round(100 * ($total - $d[3] - $d[4]) / $total)   # idle and iowait are fields 4 and 5
+}
+
+# Compile filter per package from `dumpsys package dexopt` (which wraps long lines mid-word).
+function ConvertFrom-TvDexopt([string[]]$Lines) {
+  $blocks = [regex]::Split(($Lines -join "`n"), '(?m)^\s*\[([\w\.]+)\]\s*$')
+  $map = [ordered]@{}
+  for ($i = 1; $i -lt $blocks.Count; $i += 2) {
+    $m = [regex]::Match(($blocks[$i + 1] -replace '\s*\n\s*', ''), 'compilation_filter=([a-z-]+)')
+    if ($m.Success) { $map[$blocks[$i]] = $m.Groups[1].Value }
+  }
+  $map
+}
+
+# Filters that mean "not optimized yet" (after an install/update, before idle maintenance ran).
+$script:TvUnoptimizedFilters = @('quicken', 'verify', 'interpret-only', 'extract', 'assume-verified', 'space-profile')
+
+function Get-TvUnoptimizedApps {
+  $map = ConvertFrom-TvDexopt (Invoke-Tv 'dumpsys package dexopt')
+  @($map.Keys | Where-Object { $script:TvUnoptimizedFilters -contains $map[$_] })
+}
+
+function Get-TvFreeRam { ConvertFrom-TvProcMeminfo (Invoke-Tv 'cat /proc/meminfo') }
+
+function Get-TvCachedCount { @((Invoke-Tv 'dumpsys activity processes') | Where-Object { $_ -match '\(cch' }).Count }
+
+function Get-TvHealth {
+  $stat = @(Invoke-Tv 'head -1 /proc/stat; sleep 1; head -1 /proc/stat')
+  $df = ((Invoke-Tv 'df -h /data') | Select-Object -Last 1) -split '\s+'
+  $unopt = @(Get-TvUnoptimizedApps)
+  [ordered]@{
+    'Free memory'   = "$(Get-TvFreeRam) MB"
+    'Background'    = "$(Get-TvCachedCount) cached apps"
+    'CPU busy'      = "$(Measure-TvCpuBusy $stat[0] $stat[1])% (real use; the load average is inflated by driver threads)"
+    'Storage'       = "$($df[3]) free of $($df[1])"
+    'Not optimized' = if ($unopt) { "$($unopt.Count): " + (($unopt | ForEach-Object { Get-TvAppName $_ }) -join ', ') } else { 'none' }
+    'Animations'    = Get-TvAnimationSpeed
+    'Uptime'        = (((Invoke-Tv 'uptime') -join '') -replace '^\s*\S+\s+up\s+', '' -replace ',\s+\d+ users?.*$', '').Trim()
+  }
+}
+
+# Closes background (cached) apps; the app on screen and system services are left alone.
+function Invoke-TvBoost {
+  $beforeRam = Get-TvFreeRam; $beforeCached = Get-TvCachedCount
+  Invoke-Tv 'am kill-all' | Out-Null
+  Start-Sleep -Seconds 2
+  $afterRam = Get-TvFreeRam; $afterCached = Get-TvCachedCount
+  if ($afterRam - $beforeRam -ge 5) { "Freed {0} MB: {1} -> {2} MB free, background apps {3} -> {4}." -f ($afterRam - $beforeRam), $beforeRam, $afterRam, $beforeCached, $afterCached }
+  else { "Memory was already free ({0} MB); closed {1} background app(s)." -f $afterRam, [Math]::Max(0, $beforeCached - $afterCached) }
+}
+
+# Deletes app cache files (not app data or logins) to free storage.
+function Invoke-TvCacheClean {
+  $free = { [long](((Invoke-Tv 'df /data') | Select-Object -Last 1) -split '\s+')[3] }   # 1K blocks
+  $before = & $free
+  Invoke-Tv 'pm trim-caches 999G' | Out-Null
+  $after = & $free
+  "Cleared app caches: freed {0:N0} MB of storage." -f (($after - $before) / 1024)
+}
+
+# Compiles apps that Android hasn't optimized since their last update, using the profile-guided
+# mode Android's own idle maintenance uses. Apps open and run faster afterwards.
+function Optimize-TvApps([string[]]$Packages) {
+  if (-not $Packages) { $Packages = Get-TvUnoptimizedApps }
+  if (-not $Packages) { return 'All apps are already optimized.' }
+  foreach ($p in $Packages) {
+    $t = Measure-Command { $out = (Invoke-Tv "cmd package compile -m speed-profile $p") -join ' ' }
+    "{0}: {1} ({2:N0} s)" -f (Get-TvAppName $p), $(if ($out -match 'Success') { 'optimized' } else { "failed: $out" }), $t.TotalSeconds
+  }
+  $left = @(Get-TvUnoptimizedApps)
+  if ($left) { "Still not optimized (no usage profile yet; use them and run again): $(($left | ForEach-Object { Get-TvAppName $_ }) -join ', ')" }
+  else { 'All apps are optimized.' }
+}
+
+# --- What is holding memory ------------------------------------------------------
+
+# "Total PSS by process" from `dumpsys meminfo`: process name, pid and memory in KB.
+function ConvertFrom-TvMeminfoProcesses([string[]]$Lines) {
+  $in = $false
+  foreach ($l in $Lines) {
+    if ($l -match '^Total PSS by process:') { $in = $true; continue }
+    if (-not $in) { continue }
+    if ($l -notmatch '\S') { break }
+    if ($l -match '^\s*([\d,]+)K:\s+(\S+)\s+\(pid (\d+)') {
+      [pscustomobject]@{ Process = $Matches[2]; Pid = [int]$Matches[3]; Kb = [long]($Matches[1] -replace ',', '') }
+    }
+  }
+}
+
+# Process states from `dumpsys activity processes`: pid -> @{ Type; Reason; Persistent }.
+function ConvertFrom-TvProcessStates([string[]]$Lines) {
+  $map = @{}
+  foreach ($l in $Lines) {
+    # e.g. "    PERS #29: pers  F/ /PER  trm:15 2066:com.android.systemui/u0a26 (fixed)"
+    if ($l -match '^\s*(Proc|PERS)\s*#\s*\d+:\s+(\S+)\s+.+?\s+trm:\s*\d+\s+(\d+):[^/\s]+/\S+\s+\((.+?)\)') {
+      $map[[int]$Matches[3]] = @{ Type = $Matches[2]; Reason = $Matches[4]; Persistent = $Matches[1] -eq 'PERS' }
+    }
+  }
+  $map
+}
+
+# Plain-language state for a process, and whether the user may close it.
+function Get-TvProcessState($State) {
+  if (-not $State) { return @{ Label = 'System (native)'; Closable = $false } }
+  if ($State.Persistent -or $State.Reason -eq 'fixed') { return @{ Label = 'System (always running)'; Closable = $false } }
+  switch -regex ($State.Reason) {
+    'top-activity'      { return @{ Label = 'On screen'; Closable = $true } }
+    '^home$'            { return @{ Label = 'Home screen'; Closable = $true } }
+    '^cch'              { return @{ Label = 'Cached (idle)'; Closable = $true } }
+    'fg-service'        { return @{ Label = 'Foreground service'; Closable = $true } }
+    'service|provider'  { return @{ Label = 'Background service'; Closable = $true } }
+  }
+  @{ Label = 'Background'; Closable = $true }
+}
+
+# Apps and processes sorted by memory held, with their state.
+function Get-TvMemoryUsage {
+  $states = ConvertFrom-TvProcessStates (Invoke-Tv 'dumpsys activity processes')
+  foreach ($p in ConvertFrom-TvMeminfoProcesses (Invoke-Tv 'dumpsys meminfo')) {
+    $pkg = ($p.Process -split ':')[0]
+    $s = Get-TvProcessState $states[$p.Pid]
+    $name = if ($pkg -match '\.') { Get-TvAppName $pkg } else { $p.Process }
+    if ($p.Process -match ':(.+)$') { $name += " ($($Matches[1]))" }
+    [pscustomobject]@{ Name = $name; Process = $p.Process; Package = $pkg; Pid = $p.Pid; MB = [Math]::Round($p.Kb / 1024, 1); State = $s.Label; Closable = $s.Closable }
+  }
+}
+
+# Closes one app (force-stop). System processes are refused.
+function Stop-TvProcessApp([string]$Process) {
+  $row = Get-TvMemoryUsage | Where-Object Process -eq $Process | Select-Object -First 1
+  if (-not $row) { return "$Process is no longer running." }
+  if (-not $row.Closable -or $row.Package -notmatch '\.') { return "$($row.Name) is part of the TV's system and was left running." }
+  Invoke-Tv "am force-stop $($row.Package)" | Out-Null
+  "Closed $($row.Name) (freed about $($row.MB) MB)."
+}
+
+# One click: free memory, optimize apps, clear caches, and fast animations if still at the default.
+function Invoke-TvOptimizeAll {
+  '1/4 Free memory: ' + (Invoke-TvBoost)
+  '2/4 Optimize apps:'
+  Optimize-TvApps | ForEach-Object { "    $_" }
+  '3/4 ' + (Invoke-TvCacheClean)
+  $anim = Get-TvAnimationSpeed
+  if ($anim -like 'normal*') { '4/4 Animations: ' + (Set-TvAnimationSpeed 'fast') + ' (undo: Speed tab > Normal)' }
+  else { "4/4 Animations: already $anim" }
+  "Done. Free memory now: $(Get-TvFreeRam) MB."
+}
+
+function Get-TvHomePackage {
+  $line = (Invoke-Tv 'cmd package resolve-activity --brief -c android.intent.category.HOME -a android.intent.action.MAIN') | Select-Object -Last 1
+  ($line -split '/')[0].Trim()
+}
+
+# Restarts the home screen app (fixes a slow or stuck home screen); press Home brings it back.
+function Restart-TvHome {
+  $homePkg = Get-TvHomePackage
+  Invoke-Tv "am force-stop $homePkg" | Out-Null
+  Invoke-Tv (Get-TvKeyCommand 'home') | Out-Null
+  "Restarted the home screen ($(Get-TvAppName $homePkg))."
+}
+
+# Force-stops the app on screen and opens it again (fixes a frozen or laggy app).
+function Restart-TvForegroundApp {
+  $fg = Get-TvForegroundApp
+  if (-not $fg) { throw "Couldn't tell which app is on screen." }
+  if ($fg.Package -eq (Get-TvHomePackage)) { return Restart-TvHome }
+  Invoke-Tv "am force-stop $($fg.Package)" | Out-Null
+  $app = Get-TvApps | Where-Object Package -eq $fg.Package | Select-Object -First 1
+  if ($app) { Invoke-Tv "am start -n $($app.Component)" | Out-Null; "Restarted $($fg.Name)." }
+  else { "Closed $($fg.Name); it has no launcher entry, so open it again from the TV." }
+}
+
+function Add-TvFavorite([string]$Package) {
+  $list = @($script:TvFavorites | Where-Object { $_ -ne $Package })
+  $script:TvFavorites = @($Package) + $list | Select-Object -First 4
+  Save-TvConfig
+  $script:TvFavorites
+}
 
 # --- Power -------------------------------------------------------------------
 # The TV only turns on when Start-TvWake is called (the app's "Turn on" button or `tv on`).

@@ -18,6 +18,27 @@ YouTube playback. About 24 MediaTek driver threads (tuner monitors, HDMI-CEC, au
 sit permanently in uninterruptible sleep (`D` state), and Linux counts those in the load average.
 The real constraint was memory (Android reported "low" to "critical"), not CPU.
 
+## The most-used apps were the least optimized
+
+`dumpsys package dexopt` showed 110 of 116 packages compiled with `speed-profile`, but the six
+that mattered most (home screen, YouTube, Netflix, Play services, Apple TV, TTS) were at `quicken`,
+i.e. mostly interpreted. App updates reset the compiled code, and Android only recompiles it during
+idle maintenance, which needs the device idle and charging-like conditions that an always-on (or
+always-asleep) TV rarely meets. `cmd package compile -m speed-profile <pkg>` does the same job on
+demand: 5-30 s per app, Play services ~3 min, about 0.3 GB of storage for all six, and the TV stays
+usable while it runs. That's the core of "Optimize apps".
+
+## What doesn't help (and what Android reports misleadingly)
+
+- `am kill-all` freed ~110 MB by closing cached apps, but Android's meminfo "status" stayed
+  *critical*: its memory level is derived partly from how few cached processes remain, so killing
+  them can't improve that label. The app reports real available memory instead.
+- `am send-trim-memory` was refused for almost every background process ("Unable to set a background
+  trim level on a foreground process"): on this TV they run as foreground-priority services. It freed
+  nothing and was dropped.
+- `dumpsys meminfo` takes ~5.4 s on this chip because it measures every process. Free memory is read
+  from `/proc/meminfo` (`MemAvailable`, ~0.1 s); the slow call is only used for the per-app list.
+
 ## Disabled persistent apps still start
 
 On Android 8, `pm disable-user` on a *persistent* system app doesn't stop its process from being

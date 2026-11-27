@@ -73,6 +73,20 @@ reconnect adb and wait until it answers; send `WAKEUP` unless the TV already rep
 - **Connections:** `/proc/net/tcp` and `tcp6` (established sockets, IPv4-mapped addresses decoded
   from little-endian hex), with reverse DNS done on the PC.
 
+## Speed
+
+| Feature | Mechanism |
+|---|---|
+| Free memory | `am kill-all` (cached processes only), measured with `/proc/meminfo` before/after |
+| Optimize apps | packages whose `dumpsys package dexopt` filter is `quicken`/`verify`/... are compiled with `cmd package compile -m speed-profile` |
+| Clear caches | `pm trim-caches 999G` (cache directories only) |
+| Memory by app | `dumpsys meminfo` "Total PSS by process" joined by pid with `dumpsys activity processes` states; persistent and native processes are marked as system and can't be closed |
+| Refresh | `am force-stop` + relaunch for the app on screen; force-stop + Home for the launcher |
+| Optimize everything | the four steps above in order, plus fast animations only if still at the default |
+
+The parsers (`ConvertFrom-TvDexopt`, `ConvertFrom-TvMeminfoProcesses`, `ConvertFrom-TvProcessStates`,
+`ConvertFrom-TvProcMeminfo`, `Measure-TvCpuBusy`) are pure functions covered by fixture-based tests.
+
 ## Window placement
 
 The window opens on the screen it was last used on, clamped to that screen's work area (converted
