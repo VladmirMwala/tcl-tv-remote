@@ -18,7 +18,9 @@ time you connect and is never committed to git. A complete example:
 |---|---|---|
 | `device` | TV address and adb port | set by `tv connect <ip>` |
 | `mac` | TV's **Ethernet** MAC address, for *Turn on* (Wake-on-LAN) | learned automatically |
-| `remoteInput` | Linux input device of the TV's remote | `/dev/input/event0` |
+| `keyMode` | how keys are sent: `sendevent` (scan codes, Android 8-10) or `keyevent` (Android key codes, Android 11+) | `sendevent` |
+| `holdMode` | how press-and-hold works: `sendevent`, or `hid` (virtual remote, Android 11+) | `sendevent` |
+| `remoteInput` | Linux input device of the TV's remote (`sendevent` mode) | `/dev/input/event0` |
 | `videoEncoder` | scrcpy video encoder for mirroring | scrcpy's choice |
 | `remoteKeys` | scan-code overrides for remote keys | TCL/MediaTek layout |
 | `mirrorAudio` | forward TV audio while mirroring (Android 11+) | `false` |
@@ -60,7 +62,37 @@ Wake-on-LAN notes:
 - If you use a different network adapter or subnet, the PC sends the packet from every local
   address in the TV's subnet; routers usually don't forward broadcasts between subnets.
 
-## 3. Remote input device and key codes
+## 3a. Android 11 and newer (Google TV): use `keyevent` + `hid`
+
+Newer Android blocks adb from writing to input devices (SELinux), so scan-code injection fails with
+`sendevent: /dev/input/event0: Permission denied`. On these TVs Android's own `input keyevent` is
+fast (~0.1 s on a 2026 TCL Google TV), and Android's built-in `hid` tool can create a virtual
+Bluetooth-style remote that sends real button-down/button-up events, so holding still works.
+
+```json
+"keyMode": "keyevent",
+"holdMode": "hid"
+```
+
+Check which applies to your TV:
+
+```powershell
+adb -s 192.168.1.50:5555 shell "sendevent /dev/input/event0 0 0 0"   # Permission denied -> use keyevent
+adb -s 192.168.1.50:5555 shell "time input keyevent 0"               # well under 0.3 s -> keyevent is fast
+adb -s 192.168.1.50:5555 shell "ls -l /system/bin/hid /dev/uhid"     # both present -> holdMode hid works
+```
+
+Then test: `.\tv volup ; .\tv voldown` (one step each) and `.\tv hold volup 1` (several steps).
+TCL-only buttons with no Android key code (eco, usb, youtubekey) report "isn't available on this
+TV" in this mode.
+
+**Worked example (TCL G14 Google TV, Android 14, Realtek RTD6748):** `sendevent` denied, `input`
+0.09-0.14 s, `hid` present. Config: `keyMode keyevent`, `holdMode hid`,
+`videoEncoder c2.realtek.video.avc.encoder`. Holding Vol+ for 1 s raised the volume 16 steps; Wake-on-LAN
+woke it from deep standby in ~14 s. Its volume command (`cmd media_session volume --set`) is
+accepted but ignored, so the app sets volume with key presses when the direct command doesn't stick.
+
+## 3. Remote input device and key codes (`sendevent` mode, Android 8-10)
 
 The remote sends keys fast by writing the remote's own scan codes to its input device, so these
 must match your TV.
@@ -118,9 +150,13 @@ you can set `"mirrorAudio": true`.
 
 | Feature | Android 8-10 | Android 11+ |
 |---|---|---|
-| Connecting | *USB / network debugging*, port 5555 | *Wireless debugging* with pairing (see above) |
-| Live network monitor | works (`xt_qtaguid`) | not available on Android 9+; *History* still works |
-| Mirroring audio | no | yes (`mirrorAudio`) |
+| Connecting | *USB / network debugging*, port 5555 | port 5555 if the TV offers network debugging (TCL G14 does), otherwise *Wireless debugging* with pairing |
+| Keys | `sendevent` scan codes | `keyMode keyevent` (sendevent is blocked) |
+| Press and hold | `sendevent` | `holdMode hid` (virtual remote) |
+| Live network monitor | Android 8 only (`xt_qtaguid`) | not available |
+| Network history | `dumpsys netstats` | not available from adb on Android 14 |
+| Optimize apps | `quicken` apps compiled | used apps at `verify`/`quicken` compiled (Android 14 leaves rarely used system parts at `verify` on purpose) |
+| Mirroring audio | no | yes (`mirrorAudio`; may route sound away from the TV) |
 | Restore points | full | full; some settings may be read-only |
 
 ## 6. Brand-specific bits

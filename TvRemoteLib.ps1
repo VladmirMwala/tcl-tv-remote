@@ -14,6 +14,13 @@ $script:TvMac        = $null    # Ethernet MAC, learned from the PC's ARP table 
 $script:TvRemoteInput = '/dev/input/event0'
 $script:TvVideoEncoder = $null  # scrcpy --video-encoder (e.g. OMX.MTK.VIDEO.ENCODER.AVC); $null lets scrcpy choose
 $script:TvKeyOverrides = $null  # "remoteKeys" in tv-config.json: { "name": scancode } for TVs with a different layout
+# How keys are sent ("keyMode"): 'sendevent' writes scan codes to the remote's input device (fast on
+# Android 8-10); 'keyevent' uses Android key codes via `input keyevent` (Android 11+ blocks sendevent,
+# but `input` is fast there). Holding ("holdMode"): 'sendevent', or 'hid' = a virtual remote created
+# with Android's `hid` tool (real button-down/up), or 'repeat' = repeated presses while held.
+$script:TvKeyMode = 'sendevent'
+$script:TvHoldMode = 'sendevent'
+$script:TvHid = $null           # persistent `hid -` process (holdMode 'hid')
 $script:TvConfigExtra = [ordered]@{}   # unknown keys in tv-config.json, kept when the file is rewritten
 # Quick-launch buttons (packages), "favorites" in tv-config.json. Missing apps are skipped.
 $script:TvDefaultFavorites = @('com.google.android.youtube.tv', 'com.netflix.ninja', 'com.tcl.tv', 'com.android.vending')
@@ -30,6 +37,8 @@ if (Test-Path $script:TvConfigPath) {
         'videoEncoder' { $script:TvVideoEncoder = $p.Value }
         'remoteKeys'   { $script:TvKeyOverrides = $p.Value }
         'favorites'    { $script:TvFavorites = @($p.Value) }
+        'keyMode'      { $script:TvKeyMode = $p.Value }
+        'holdMode'     { $script:TvHoldMode = $p.Value }
         default        { $script:TvConfigExtra[$p.Name] = $p.Value }
       }
     }
@@ -75,7 +84,15 @@ $script:TvAppNames = @{
   'com.google.android.tvrecommendations' = 'Recommendations'; 'com.tcl.versionUpdateApp' = 'TCL Updater'
   'com.android.systemui' = 'System UI'; 'com.google.android.tts' = 'Text-to-speech'
   'com.google.android.backdrop' = 'Screensaver'; 'com.google.android.webview' = 'WebView'
+  'com.google.android.apps.tv.launcherx' = 'Home'; 'com.google.android.apps.tv.dreamx' = 'Screensaver'
+  'com.iqiyi.i18n.tv' = 'iQIYI'; 'com.amazon.amazonvideo.livingroom' = 'Prime Video'
+  'com.google.android.youtube.tvmusic' = 'YouTube Music'
   'com.google.android.music' = 'Play Music'; 'com.google.android.play.games' = 'Play Games'; 'tv.wuaki.apptv' = 'Rakuten TV'
+}
+
+# Personal display names: "appNames": { "package": "Name" } in tv-config.json (kept out of the code).
+if ($script:TvConfigExtra.Contains('appNames')) {
+  foreach ($p in $script:TvConfigExtra['appNames'].PSObject.Properties) { $script:TvAppNames[$p.Name] = "$($p.Value)" }
 }
 
 $script:TvSettingsPages = [ordered]@{
@@ -93,7 +110,7 @@ function Set-TvDevice([string]$Device, [switch]$NoSave) {
 }
 
 function Save-TvConfig {
-  $cfg = [ordered]@{ device = $script:TvDevice; mac = $script:TvMac; remoteInput = $script:TvRemoteInput }
+  $cfg = [ordered]@{ device = $script:TvDevice; mac = $script:TvMac; keyMode = $script:TvKeyMode; holdMode = $script:TvHoldMode; remoteInput = $script:TvRemoteInput }
   if ($script:TvVideoEncoder) { $cfg.videoEncoder = $script:TvVideoEncoder }
   if ($script:TvKeyOverrides) { $cfg.remoteKeys = $script:TvKeyOverrides }
   if (Compare-Object @($script:TvFavorites) @($script:TvDefaultFavorites) -SyncWindow 0) { $cfg.favorites = @($script:TvFavorites) }
@@ -134,8 +151,38 @@ function Resolve-TvKeyName([string]$Name) {
 
 function Get-TvKeyNames { @($script:TvRemoteKeys.Keys) + @($script:TvAndroidKeys.Keys) }
 
+# Android key codes for the remote's buttons (keyMode 'keyevent'). Buttons with no standard Android
+# key (TCL-only ones such as eco or usb) are missing here and reported as unavailable on that TV.
+$script:TvRemoteAndroidCodes = @{
+  power = 26; home = 3; back = 4; menu = 82; exit = 111
+  up = 19; down = 20; left = 21; right = 22; ok = 23
+  volup = 24; voldown = 25; mute = 164; chup = 166; chdown = 167
+  input = 178; tv = 170; hdmi1 = 243; hdmi2 = 244; hdmi3 = 245; hdmi4 = 246
+  play = 126; pause = 127; stop = 86; rewind = 89; ff = 90; prev = 88; next = 87; record = 130
+  red = 183; green = 184; yellow = 185; blue = 186
+  info = 165; guide = 172; epg = 172; quickmenu = 176; tclsettings = 176; captions = 175
+  list = 256; lastchannel = 229; zoom = 255; lang = 222
+  '0' = 7; '1' = 8; '2' = 9; '3' = 10; '4' = 11; '5' = 12; '6' = 13; '7' = 14; '8' = 15; '9' = 16
+}
+
+# HID consumer-control usages for the virtual remote (holdMode 'hid'); Linux maps them to the same
+# keys a Bluetooth TV remote sends.
+$script:TvHidUsages = @{
+  up = 0x42; down = 0x43; left = 0x44; right = 0x45; ok = 0x41; menu = 0x40; home = 0x223; back = 0x224
+  volup = 0xE9; voldown = 0xEA; mute = 0xE2; chup = 0x9C; chdown = 0x9D; power = 0x30
+  play = 0xB0; pause = 0xB1; playpause = 0xCD; ff = 0xB3; rewind = 0xB4; next = 0xB5; prev = 0xB6; stop = 0xB7
+}
+# Report descriptor: one 16-bit consumer-control usage per report (Usage Page 0x0C, array 0..0x3FF).
+$script:TvHidDescriptor = '[5,12,9,1,161,1,21,0,38,255,3,25,0,42,255,3,117,16,149,1,129,0,192]'
+
 function Get-TvKeyCommand([string]$Name, [int]$Repeat = 1) {
   $n = Resolve-TvKeyName $Name
+  if ($script:TvKeyMode -eq 'keyevent') {
+    $code = if ($script:TvRemoteAndroidCodes.ContainsKey($n)) { $script:TvRemoteAndroidCodes[$n] } elseif ($script:TvAndroidKeys.Contains($n)) { $script:TvAndroidKeys[$n] } else { $null }
+    if ($null -ne $code) { return 'input keyevent ' + ((@("$code") * $Repeat) -join ' ') }
+    if ($script:TvRemoteKeys.Contains($n)) { throw "The '$Name' button isn't available on this TV." }
+    throw "Unknown key '$Name'. Known keys: $((Get-TvKeyNames) -join ', ')"
+  }
   if ($script:TvRemoteKeys.Contains($n)) {
     $c = $script:TvRemoteKeys[$n]; $d = $script:TvRemoteInput
     $one = "sendevent $d 1 $c 1; sendevent $d 0 0 0; sendevent $d 1 $c 0; sendevent $d 0 0 0"
@@ -173,7 +220,7 @@ function Send-TvKey([string]$Name, [int]$Repeat = 1) {
 
 # Press-and-hold for remote keys: key-down now, key-up later. While a key is down the TV
 # repeats it by itself (about 500 ms delay, then several per second), like holding the remote.
-# Only remote keys (scan codes) can be held; Android-only keys are single presses.
+# Only remote keys can be held; Android-only keys are single presses.
 function Get-TvHoldCommand([string]$Name, [bool]$Down) {
   $n = Resolve-TvKeyName $Name
   if (-not $script:TvRemoteKeys.Contains($n)) { throw "'$Name' can't be held; only remote keys can." }
@@ -181,21 +228,73 @@ function Get-TvHoldCommand([string]$Name, [bool]$Down) {
   "sendevent $d 1 $c $(if ($Down) { 1 } else { 0 }); sendevent $d 0 0 0"
 }
 
+# One `hid` JSON line: a consumer-control report pressing $Usage (0 = release).
+function Get-TvHidReport([int]$Usage) { '{"id":1,"command":"report","report":[' + ($Usage -band 0xFF) + ',' + ($Usage -shr 8) + ']}' }
+
+function Get-TvHidUsage([string]$Name) {
+  $n = Resolve-TvKeyName $Name
+  if (-not $script:TvHidUsages.ContainsKey($n)) { throw "'$Name' can't be held on this TV." }
+  $script:TvHidUsages[$n]
+}
+
+$script:TvHidRegister = '{"id":1,"command":"register","name":"TV Remote (PC)","vid":6353,"pid":1,"bus":"usb","descriptor":' + $script:TvHidDescriptor + '}'
+
+# Starts the virtual remote: a persistent `hid -` process fed JSON lines. Registration takes ~2 s.
+function Open-TvHid {
+  Close-TvHid
+  $psi = New-Object System.Diagnostics.ProcessStartInfo (Get-AdbPath), "-s $($script:TvDevice) shell hid -"
+  $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true
+  $psi.RedirectStandardInput = $true; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
+  $p = [System.Diagnostics.Process]::Start($psi)
+  $p.StandardInput.NewLine = "`n"
+  $p.BeginOutputReadLine(); $p.BeginErrorReadLine()
+  $p.StandardInput.WriteLine($script:TvHidRegister); $p.StandardInput.Flush()
+  $script:TvHid = [pscustomobject]@{ Process = $p; ReadyAt = (Get-Date).AddMilliseconds(2000) }
+}
+
+function Close-TvHid {
+  if ($script:TvHid) {
+    try { $script:TvHid.Process.StandardInput.Close(); if (-not $script:TvHid.Process.WaitForExit(1500)) { $script:TvHid.Process.Kill() } } catch { }
+    $script:TvHid = $null
+  }
+}
+
+function Send-TvHidReport([int]$Usage) {
+  if (-not $script:TvHid -or $script:TvHid.Process.HasExited) { Open-TvHid }
+  $wait = ($script:TvHid.ReadyAt - (Get-Date)).TotalMilliseconds
+  if ($wait -gt 0) { Start-Sleep -Milliseconds ([int]$wait) }   # first use only: let the device register
+  $script:TvHid.Process.StandardInput.WriteLine((Get-TvHidReport $Usage)); $script:TvHid.Process.StandardInput.Flush()
+}
+
 function Send-TvKeyDown([string]$Name) {
+  if ($script:TvHoldMode -eq 'hid') { Send-TvHidReport (Get-TvHidUsage $Name); return }
   $cmd = Get-TvHoldCommand $Name $true
   if (-not $script:TvShell -or $script:TvShell.HasExited) { Open-TvShell }
   $script:TvShell.StandardInput.WriteLine($cmd); $script:TvShell.StandardInput.Flush()
 }
 
 function Send-TvKeyUp([string]$Name) {
+  if ($script:TvHoldMode -eq 'hid') { Send-TvHidReport 0; return }
   $cmd = Get-TvHoldCommand $Name $false
   if ($script:TvShell -and -not $script:TvShell.HasExited) { $script:TvShell.StandardInput.WriteLine($cmd); $script:TvShell.StandardInput.Flush() }
   else { Invoke-Tv $cmd | Out-Null }   # the shell died mid-hold: still make sure the key is released
 }
 
-# Holds a key for a number of seconds as one shell command, so the release can't be lost.
+# Holds a key for a number of seconds as one command on the TV, so the release can't be lost.
 function Invoke-TvHold([string]$Name, [double]$Seconds = 3) {
   $Seconds = [Math]::Max(0.1, [Math]::Min(120, $Seconds))
+  if ($script:TvHoldMode -eq 'hid') {
+    $ms = [int]($Seconds * 1000)
+    $lines = @($script:TvHidRegister, '{"id":1,"command":"delay","duration":2000}', (Get-TvHidReport (Get-TvHidUsage $Name)),
+               ('{"id":1,"command":"delay","duration":' + $ms + '}'), (Get-TvHidReport 0), '{"id":1,"command":"delay","duration":300}')
+    $tmp = [IO.Path]::GetTempFileName()
+    try {
+      [IO.File]::WriteAllText($tmp, (($lines -join "`n") + "`n"), $script:Utf8NoBom)
+      & (Get-AdbPath) -s $script:TvDevice push $tmp /data/local/tmp/tvhold.json 2>&1 | Out-Null
+    } finally { Remove-Item $tmp -ErrorAction SilentlyContinue }
+    Invoke-Tv 'hid /data/local/tmp/tvhold.json; rm -f /data/local/tmp/tvhold.json' | Out-Null
+    return
+  }
   Invoke-Tv ("{0}; sleep {1}; {2}" -f (Get-TvHoldCommand $Name $true), $Seconds.ToString([Globalization.CultureInfo]::InvariantCulture), (Get-TvHoldCommand $Name $false)) | Out-Null
 }
 
@@ -259,16 +358,35 @@ function Stop-TvApp([string]$NameOrPackage) {
 }
 
 function Get-TvForegroundApp {
-  $line = (Invoke-Tv 'dumpsys window windows') | Where-Object { $_ -match 'mCurrentFocus=' } | Select-Object -First 1
-  if ($line -match 'u0 ([\w\.]+)/') { [pscustomobject]@{ Name = Get-TvAppName $Matches[1]; Package = $Matches[1] } }
+  # Android 10+ lists the focused window under `window displays`; Android 8-9 under `window windows`.
+  foreach ($cmd in 'dumpsys window displays', 'dumpsys window windows') {
+    $line = (Invoke-Tv $cmd) | Where-Object { $_ -match 'mCurrentFocus=Window\{.* u0 ' } | Select-Object -First 1
+    if ($line -match 'u0 ([\w\.]+)/') { return [pscustomobject]@{ Name = Get-TvAppName $Matches[1]; Package = $Matches[1] } }
+  }
 }
 
+# `media` was removed in Android 12; `cmd media_session` replaces it with the same output.
 function Get-TvVolume {
-  $line = (Invoke-Tv 'media volume --stream 3 --get') | Where-Object { $_ -match 'volume is' }
-  if ($line -match 'volume is (\d+) in range \[(\d+)\.\.(\d+)\]') { [pscustomobject]@{ Volume = [int]$Matches[1]; Min = [int]$Matches[2]; Max = [int]$Matches[3] } }
+  foreach ($cmd in 'cmd media_session volume --stream 3 --get', 'media volume --stream 3 --get') {
+    $line = (Invoke-Tv $cmd) | Where-Object { $_ -match 'volume is' } | Select-Object -First 1
+    if ($line -match 'volume is (\d+) in range \[(\d+)\.\.(\d+)\]') { return [pscustomobject]@{ Volume = [int]$Matches[1]; Min = [int]$Matches[2]; Max = [int]$Matches[3] } }
+  }
 }
 
-function Set-TvVolume([int]$Level) { Invoke-Tv "media volume --stream 3 --set $Level" | Out-Null; Get-TvVolume }
+# Sets the volume directly; some TVs (newer TCL sets) accept the command but ignore it, so the
+# result is checked and any difference is made up with volume-key presses.
+function Set-TvVolume([int]$Level) {
+  $cmd = if ((Invoke-Tv 'cmd media_session volume --stream 3 --get') -match 'volume is') { 'cmd media_session' } else { 'media' }
+  Invoke-Tv "$cmd volume --stream 3 --set $Level" | Out-Null
+  $v = Get-TvVolume
+  if ($v -and $v.Volume -ne $Level) {
+    $diff = $Level - $v.Volume
+    Invoke-Tv (Get-TvKeyCommand $(if ($diff -gt 0) { 'volup' } else { 'voldown' }) ([Math]::Abs($diff))) | Out-Null
+    Start-Sleep -Milliseconds 500
+    $v = Get-TvVolume
+  }
+  $v
+}
 
 function Get-TvPowerState {
   $w = (Invoke-Tv 'dumpsys power') | Where-Object { $_ -match 'mWakefulness=' } | Select-Object -First 1
@@ -394,11 +512,16 @@ function Measure-TvCpuBusy([string]$First, [string]$Second) {
 }
 
 # Compile filter per package from `dumpsys package dexopt` (which wraps long lines mid-word).
+# Android 8-13: "...[status=kOatUpToDate, compilation_filter=quicken]". Android 14 (ART service): per
+# file, "path: .../base.apk" then "arm: [status=speed-profile] [reason=...]"; the base APK counts.
 function ConvertFrom-TvDexopt([string[]]$Lines) {
   $blocks = [regex]::Split(($Lines -join "`n"), '(?m)^\s*\[([\w\.]+)\]\s*$')
   $map = [ordered]@{}
   for ($i = 1; $i -lt $blocks.Count; $i += 2) {
-    $m = [regex]::Match(($blocks[$i + 1] -replace '\s*\n\s*', ''), 'compilation_filter=([a-z-]+)')
+    $text = $blocks[$i + 1]
+    $m = [regex]::Match(($text -replace '\s*\n\s*', ''), 'compilation_filter=([a-z-]+)')
+    if (-not $m.Success) { $m = [regex]::Match($text, '/base\.apk\s*\n\s*\w+: \[status=([a-z-]+)\]') }
+    if (-not $m.Success) { $m = [regex]::Match($text, '\[status=([a-z-]+)\]') }
     if ($m.Success) { $map[$blocks[$i]] = $m.Groups[1].Value }
   }
   $map
@@ -407,9 +530,13 @@ function ConvertFrom-TvDexopt([string[]]$Lines) {
 # Filters that mean "not optimized yet" (after an install/update, before idle maintenance ran).
 $script:TvUnoptimizedFilters = @('quicken', 'verify', 'interpret-only', 'extract', 'assume-verified', 'space-profile')
 
+# Only apps people actually use count: launchable apps, the home screen and Play services.
+# (Android 14 leaves rarely used system components at "verify" on purpose; compiling those
+# would cost time and storage for nothing.)
 function Get-TvUnoptimizedApps {
   $map = ConvertFrom-TvDexopt (Invoke-Tv 'dumpsys package dexopt')
-  @($map.Keys | Where-Object { $script:TvUnoptimizedFilters -contains $map[$_] })
+  $used = @(Get-TvApps -Refresh | ForEach-Object Package) + @((Get-TvHomePackage), 'com.google.android.gms', 'com.google.android.tts')
+  @($map.Keys | Where-Object { $used -contains $_ -and $script:TvUnoptimizedFilters -contains $map[$_] })
 }
 
 function Get-TvFreeRam { ConvertFrom-TvProcMeminfo (Invoke-Tv 'cat /proc/meminfo') }
@@ -484,7 +611,8 @@ function ConvertFrom-TvProcessStates([string[]]$Lines) {
   $map = @{}
   foreach ($l in $Lines) {
     # e.g. "    PERS #29: pers  F/ /PER  trm:15 2066:com.android.systemui/u0a26 (fixed)"
-    if ($l -match '^\s*(Proc|PERS)\s*#\s*\d+:\s+(\S+)\s+.+?\s+trm:\s*\d+\s+(\d+):[^/\s]+/\S+\s+\((.+?)\)') {
+    # Android 14: "    PERS #23: sys  F/ /PER  LCMNFU  t: 0 1006:system/1000 (fixed)"
+    if ($l -match '^\s*(Proc|PERS)\s*#\s*\d+:\s+(\S+)\s+.+?\s+(?:trm|t):\s*\d+\s+(\d+):[^/\s]+/\S+\s+\((.+?)\)') {
       $map[[int]$Matches[3]] = @{ Type = $Matches[2]; Reason = $Matches[4]; Persistent = $Matches[1] -eq 'PERS' }
     }
   }

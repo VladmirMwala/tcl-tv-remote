@@ -2,7 +2,8 @@
 BeforeAll {
   $root = Split-Path $PSScriptRoot -Parent
   . (Join-Path $root 'TvRemoteLib.ps1')
-  $script:TvRemoteInput = '/dev/input/event0'   # independent of any local tv-config.json
+  # Independent of any local tv-config.json:
+  $script:TvRemoteInput = '/dev/input/event0'; $script:TvKeyMode = 'sendevent'; $script:TvHoldMode = 'sendevent'
 }
 
 Describe 'Key names' {
@@ -46,6 +47,35 @@ Describe 'Press and hold' {
 
   It 'refuses to hold Android-only keys' {
     { Get-TvHoldCommand 'search' $true } | Should -Throw "*can't be held*"
+  }
+}
+
+Describe 'Android 11+ key mode (input keyevent + virtual remote)' {
+  BeforeEach { $script:savedMode = $script:TvKeyMode; $script:TvKeyMode = 'keyevent' }
+  AfterEach { $script:TvKeyMode = $script:savedMode }
+
+  It 'sends remote buttons as Android key codes' {
+    Get-TvKeyCommand 'home' | Should -Be 'input keyevent 3'
+    Get-TvKeyCommand 'ok' | Should -Be 'input keyevent 23'
+    Get-TvKeyCommand 'hdmi2' | Should -Be 'input keyevent 244'
+  }
+
+  It 'repeats in one command' {
+    Get-TvKeyCommand 'down' 3 | Should -Be 'input keyevent 20 20 20'
+  }
+
+  It 'reports TCL-only buttons as unavailable' {
+    { Get-TvKeyCommand 'eco' } | Should -Throw "*isn't available*"
+  }
+
+  It 'builds virtual-remote reports as little-endian consumer usages' {
+    Get-TvHidReport 0xE9 | Should -Be '{"id":1,"command":"report","report":[233,0]}'
+    Get-TvHidReport 0x223 | Should -Be '{"id":1,"command":"report","report":[35,2]}'
+    Get-TvHidReport 0 | Should -Be '{"id":1,"command":"report","report":[0,0]}'
+  }
+
+  It 'can hold every key the app offers as a hold button' {
+    foreach ($k in 'up', 'down', 'left', 'right', 'rewind', 'ff', 'volup', 'voldown', 'chup', 'chdown') { Get-TvHidUsage $k | Should -BeGreaterThan 0 }
   }
 }
 
@@ -192,6 +222,11 @@ Describe 'Speed: parsing' {
     $map['com.example.tool'] | Should -Be 'speed'
   }
 
+  It 'reads the Android 14 format, using the base APK status' {
+    $map = ConvertFrom-TvDexopt (Get-Content (Join-Path $PSScriptRoot 'fixtures\dexopt.txt'))
+    $map['com.example.android14'] | Should -Be 'verify'
+  }
+
   It 'lists processes by memory from dumpsys meminfo' {
     $p = @(ConvertFrom-TvMeminfoProcesses (Get-Content (Join-Path $PSScriptRoot 'fixtures\meminfo.txt')))
     $p.Count | Should -Be 5
@@ -203,10 +238,11 @@ Describe 'Speed: parsing' {
 
   It 'reads process states, including status columns that contain spaces' {
     $s = ConvertFrom-TvProcessStates (Get-Content (Join-Path $PSScriptRoot 'fixtures\activity-processes.txt'))
-    $s.Count | Should -Be 4
+    $s.Count | Should -Be 5
     $s[1586].Persistent | Should -BeTrue
     $s[10513].Reason | Should -Be 'top-activity'
     $s[21268].Type | Should -Be 'cch+2'
+    $s[3344].Reason | Should -Be 'started-services'   # Android 14 line ("t: 0" instead of "trm:15")
   }
 }
 
@@ -226,6 +262,22 @@ Describe 'Speed: process states' {
   It 'treats quicken as not optimized and speed-profile as optimized' {
     $script:TvUnoptimizedFilters | Should -Contain 'quicken'
     $script:TvUnoptimizedFilters | Should -Not -Contain 'speed-profile'
+  }
+}
+
+Describe 'Restore points belong to one TV' {
+  It 'accepts a point from the same TV' {
+    Test-TvSameDevice @{ serial = 'A1'; model = 'X' } @{ serial = 'A1'; model = 'X' } | Should -BeNullOrEmpty
+  }
+
+  It 'refuses a point from another TV by serial' {
+    Test-TvSameDevice @{ serial = 'A1'; model = 'X' } @{ serial = 'B2'; model = 'X' } | Should -Match 'another TV'
+  }
+
+  It 'falls back to model and Android version for points without a serial' {
+    Test-TvSameDevice @{ model = 'Old TV'; android = '8.0.0' } @{ serial = 'B2'; model = 'New TV'; android = '11' } | Should -Match 'Old TV'
+    Test-TvSameDevice @{ model = 'TV'; android = '8.0.0' } @{ serial = 'B2'; model = 'TV'; android = '11' } | Should -Match 'Android'
+    Test-TvSameDevice @{ model = 'TV'; android = '8.0.0' } @{ serial = 'B2'; model = 'TV'; android = '8.1.0' } | Should -BeNullOrEmpty
   }
 }
 

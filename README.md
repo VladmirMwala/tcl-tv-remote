@@ -9,8 +9,10 @@ A Windows desktop remote and command-line toolkit for an Android TV, built on `a
 It controls the TV, mirrors it, monitors what its apps do on the network, wakes it from standby,
 and keeps **restore points** so every change you make to the TV can be undone.
 
-It was built for and tested on a TCL Android TV (MediaTek MT5891, Android 8.0). Other Android
-TVs work after a few settings changes; see [Using it with a different TV](docs/other-tvs.md).
+Tested on two TCL TVs: an Android TV 8.0 set (MediaTek MT5891) and a 2026 Google TV on Android 14
+(Realtek RTD6748), which needs a different key engine because Android 11+ blocks direct input
+injection. Other Android TVs work after a few settings changes; see
+[Using it with a different TV](docs/other-tvs.md).
 
 ![The TV Remote app](docs/images/app-keys.png)
 
@@ -102,9 +104,11 @@ flowchart LR
 
 - **Fast, faithful key presses.** Android 8's `input keyevent` starts a Java VM per call (~1.3 s).
   Instead the remote's scan codes, read from the TV's own key layout file, are written to the remote's
-  input device with `sendevent` (~0.2 s). The desktop app keeps one `adb shell` open, so a press is a
-  single line written to its stdin. Holding a button sends key-down on press and key-up on release,
-  and the TV's input system generates the repeats, exactly as with the physical remote.
+  input device with `sendevent` (~0.2 s). Android 11+ blocks that, but there `input keyevent` is fast
+  (~0.1 s) and press-and-hold uses a virtual remote registered with Android's `hid` tool. The desktop
+  app keeps one `adb shell` (and one `hid` process) open, so a press is a single line written to stdin.
+  Holding sends key-down on press and key-up on release, and the TV generates the repeats, exactly as
+  with the physical remote.
 - **Restore points** capture `dumpsys package` (install/enable/hidden state, runtime permissions),
   all `settings` namespaces, the home activity and `wm` overrides to `state.json`. Restoring diffs the
   live TV against that file and plans only the commands needed, shown as a dry run first.
@@ -163,10 +167,10 @@ PSScriptAnalyzer on every push.
 
 ## Limitations
 
-- Key codes and the remote input device are TCL/MediaTek defaults; other brands need the overrides in
-  [docs/other-tvs.md](docs/other-tvs.md).
-- The live network monitor reads `/proc/net/xt_qtaguid`, which Android 9+ no longer provides; the
-  history view (`dumpsys netstats`) still works there.
+- Scan-code defaults are TCL/MediaTek ones; other Android 8-10 TVs may need the overrides in
+  [docs/other-tvs.md](docs/other-tvs.md). Android 11+ TVs use `keyMode keyevent` / `holdMode hid`.
+- The live network monitor reads `/proc/net/xt_qtaguid`, which Android 9+ no longer provides, and
+  Android 14 no longer exposes per-app history to adb; both views say so instead of showing nothing.
 - Wake-on-LAN needs Ethernet and a TV in standby (not switched off at the mains).
 - Restore points can't roll back app data or app/system updates; they report those instead.
 

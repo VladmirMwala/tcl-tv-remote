@@ -84,6 +84,29 @@ foreground and background. That made it possible to see, for example, an app upl
 it downloaded, and only while on screen: the signature of peer-to-peer video relaying rather than
 a background proxy.
 
+## A new TV: Android 14 changed the rules
+
+Moving to a 2026 TCL G14 Google TV (Android 14, Realtek RTD6748) broke the key path:
+`/dev/input/event*` is group-writable by `input` and the shell is in that group, but SELinux still
+denies the write. Two things made up for it:
+- `input keyevent` is no longer slow: 0.09-0.14 s on this chip versus ~1.3 s on the Android 8 set,
+  so Android key codes are fast enough for every button (`keyMode keyevent`).
+- For press-and-hold, Android's built-in `hid` tool (a test utility shipped on the device) registers
+  a virtual HID device through `/dev/uhid`, which the shell may use. A one-usage consumer-control
+  report descriptor gives real button-down/button-up for d-pad, media, volume and channel keys. The
+  app keeps one `hid -` process open and writes JSON reports to its stdin; holding Vol+ for 1 s
+  went from 8 to 24, a tap moved one step.
+
+Other Android 14 differences: `media` is gone (`cmd media_session` replaces it), the focused window
+moved to `dumpsys window displays`, `dumpsys activity processes` prints `t: 0` instead of `trm:15`,
+dexopt status is per file (`arm: [status=speed-profile]`), and per-app network history and
+`xt_qtaguid` are no longer readable. The TV also accepts `volume --set` but ignores it, so volume is
+corrected with key presses after the fact.
+
+Because the new TV is the same brand, its old restore points could have been applied to it by
+mistake. Restore points now record the serial number, and restores refuse a point from another TV
+(older points without a serial are compared by model and Android version).
+
 ## Window placement on mixed screens
 
 The window was 880 px tall and centred; on a 1366x768 laptop screen (720 px work area) that put the

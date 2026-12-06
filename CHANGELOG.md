@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.2.0 - 2026-12-06
+
+- **Android 11+ support** (tested on a TCL G14 Google TV, Android 14): `keyMode keyevent` sends Android
+  key codes (fast there), and `holdMode hid` holds keys through a virtual remote created with
+  Android's `hid` tool. TCL-only buttons without an Android key report "not available".
+- Android 14 fixes: volume via `cmd media_session` with a key-press fallback when the TV ignores
+  direct volume changes, focused-app detection, process states, dexopt status, and clear messages
+  where per-app network data isn't available.
+- **Restore points belong to one TV**: they record the serial number, and restores refuse a point from
+  another TV (`-AllowDifferentTv` overrides).
+- "Optimize apps" only counts apps people use (launchable apps, home screen, Play services).
+- Private display names for apps via `appNames` in `tv-config.json`.
+
 ## 1.1.0 - 2026-11-28
 
 - **Speed tab**: *Optimize everything* (free memory, optimize apps, clear caches, fast animations),

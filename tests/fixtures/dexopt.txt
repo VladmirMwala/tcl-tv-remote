@@ -13,3 +13,8 @@ Dexopt state:
       path: /system/app/Tool/Tool.apk
       status: /system/app/Tool/oat/arm/Tool.odex[status=kOatUpToDate, compilation_filter=spee
       d]
+  [com.example.android14]
+    path: /data/app/~~abc==/com.example.android14-xyz==/base.apk
+      arm: [status=verify] [reason=install] [primary-abi]
+    path: /data/app/~~abc==/com.example.android14-xyz==/split_feature.apk
+      arm: [status=speed-profile] [reason=bg-dexopt] [primary-abi]

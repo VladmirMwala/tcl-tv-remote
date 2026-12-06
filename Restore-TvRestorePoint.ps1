@@ -12,7 +12,8 @@ param(
   [switch]$RemoveNewApps,      # uninstall user apps installed after the restore point
   [switch]$DeleteNewSettings,  # delete settings keys created after the restore point
   [switch]$SkipSettings,
-  [switch]$SkipPermissions
+  [switch]$SkipPermissions,
+  [switch]$AllowDifferentTv    # apply a restore point taken on another TV (normally refused)
 )
 . (Join-Path $PSScriptRoot 'TvCommon.ps1')
 if (-not $Device) { $Device = Get-TvConfiguredDevice }
@@ -27,6 +28,10 @@ Write-Host "Restore point: $(Split-Path $Point -Leaf)  (captured $($snap.capture
 Connect-Tv $Device
 Write-Host 'Reading current TV state...'
 $now = Get-TvState $Device
+$mismatch = Test-TvSameDevice $snap $now
+if ($mismatch -and -not $AllowDifferentTv) {
+  throw "This restore point doesn't belong to the connected TV: $mismatch. Restoring it would make this TV copy another TV's apps and settings. Take a restore point on this TV instead (or pass -AllowDifferentTv if you really mean it)."
+}
 
 $actions = New-Object System.Collections.ArrayList   # @{ Order; What; Shell | Adb }
 $notes = New-Object System.Collections.ArrayList

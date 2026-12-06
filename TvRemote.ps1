@@ -586,7 +586,9 @@ $jobTimer.Add_Tick({
 function Send-Key([string]$Name) {
   try {
     $n = Resolve-TvKeyName $Name
-    if ($script:TvAndroidKeys.Contains($n)) { Start-TvTask '' { Send-TvKey $a[0] } @($n) }   # slow path, keep UI responsive
+    # Android-only keys are slow on Android 8 (input keyevent starts a VM); with keyMode 'keyevent'
+    # (Android 11+) every key is fast and goes through the open shell.
+    if ($script:TvKeyMode -ne 'keyevent' -and $script:TvAndroidKeys.Contains($n)) { Start-TvTask '' { Send-TvKey $a[0] } @($n) }
     else {
       if (-not $script:TvShell) { Open-TvShell }
       Send-TvKey $n
@@ -611,6 +613,7 @@ function Update-Status {
     if ($on -and -not $script:WasOnline) {
       Write-Log "Connected to $($script:TvDevice)."
       Open-TvShell
+      if ($script:TvHoldMode -eq 'hid') { Open-TvHid }   # virtual remote for press-and-hold; ready ~2 s later
       Invoke-Action 'apps'; Invoke-Action 'vol-get'; Invoke-Action 'info'; Invoke-Action 'health'; Invoke-Action 'mem-refresh'
     } elseif (-not $on -and ($script:WasOnline -or -not $script:OfflineNoted)) {
       if (-not $script:TvDevice) { Write-Log "Enter your TV's IP address at the top right and press Connect (network debugging must be on)." }
@@ -697,6 +700,10 @@ $netTimer.Add_Tick({
                          Color = $(if ($u -eq 2000) { '#8B93A1' } elseif ($heavy) { '#F87171' } else { '#E6E8EB' })
                          Rate = $dr + $ur; Total = $bytes[$u][0] + $bytes[$u][1] }
     }
+    if (-not $bytes.Count) {   # /proc/net/xt_qtaguid is gone on Android 9+
+      Stop-NetMonitor; $ui.NetStatus.Text = "This TV doesn't expose live per-app traffic (Android 9+). Use History instead."
+      return
+    }
     Set-NetRows (@($rows) | Sort-Object Rate, Total -Descending | Select-Object -First 30)
     $ui.NetStatus.Text = "Live - updated $($t.ToString('HH:mm:ss'))"
   }
@@ -739,7 +746,7 @@ function Invoke-Action([string]$Action) {
   $name, $param = $Action -split ':', 2
   switch ($name) {
     'connect' {
-      Close-TvShell; $script:WasOnline = $false
+      Close-TvShell; Close-TvHid; $script:WasOnline = $false
       if (-not $ui.DeviceBox.Text.Trim()) { Write-Log "Type the TV's IP address first (TV Settings > Network shows it)."; return }
       Set-TvDevice $ui.DeviceBox.Text.Trim(); $ui.DeviceBox.Text = $script:TvDevice
       Write-Log "Connecting to $($script:TvDevice)..."; Update-Status
@@ -868,7 +875,7 @@ function Invoke-Action([string]$Action) {
                                Color = Get-NetColor $u $d $up 100MB; Total = $d }
           }
           Set-NetRows (@($rows) | Sort-Object Total -Descending)
-          $ui.NetStatus.Text = "History since $since (Android's records)"
+          $ui.NetStatus.Text = if (@($rows).Count) { "History since $since (Android's records)" } else { "No per-app history available from this TV yet (newer Android keeps it elsewhere)." }
         }
       }
     }
@@ -1045,7 +1052,7 @@ $statusTimer.Interval = [TimeSpan]::FromSeconds(15)
 $statusTimer.Add_Tick({ Update-Status })
 
 $win.Add_Closed({
-  Stop-HeldKey; $jobTimer.Stop(); $statusTimer.Stop(); $netTimer.Stop(); Close-TvShell
+  Stop-HeldKey; $jobTimer.Stop(); $statusTimer.Stop(); $netTimer.Stop(); Close-TvShell; Close-TvHid
   try { $pool.Close(); $pool.Dispose() } catch { }
 })
 

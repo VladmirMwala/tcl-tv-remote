@@ -100,6 +100,7 @@ function Get-TvState([string]$Device) {
     capturedAt = (Get-Date).ToString('yyyy-MM-dd HH:mm:ss')
     device     = $Device
     model      = (Invoke-TvShell $Device 'getprop ro.product.model') -join ''
+    serial     = (Invoke-TvShell $Device 'getprop ro.serialno') -join ''   # identifies the TV; restores refuse another TV's points
     android    = (Invoke-TvShell $Device 'getprop ro.build.version.release') -join ''
     build      = (Invoke-TvShell $Device 'getprop ro.build.fingerprint') -join ''
     home       = (Invoke-TvShell $Device 'cmd package resolve-activity --brief -c android.intent.category.HOME -a android.intent.action.MAIN') | Select-Object -Last 1
@@ -118,6 +119,18 @@ function Get-TvState([string]$Device) {
     if (-not $state.settings[$ns].Contains($key)) { $state.settings[$ns][$key] = 'null' }
   }
   $state
+}
+
+# $null if a restore point belongs to this TV, otherwise the reason it doesn't. Serial numbers decide
+# when both are known; older points (no serial) fall back to model and Android major version.
+function Test-TvSameDevice($Snapshot, $Current) {
+  if ($Snapshot.serial -and $Current.serial) {
+    if ($Snapshot.serial -ne $Current.serial) { return "it was taken on another TV (serial $($Snapshot.serial), this TV is $($Current.serial))" }
+    return $null
+  }
+  if ($Snapshot.model -ne $Current.model) { return "it was taken on a $($Snapshot.model), this TV is a $($Current.model)" }
+  if ((("$($Snapshot.android)" -split '\.')[0]) -ne (("$($Current.android)" -split '\.')[0])) { return "it was taken on Android $($Snapshot.android), this TV runs Android $($Current.android)" }
+  $null
 }
 
 function Save-Json($Object, [string]$Path) {
