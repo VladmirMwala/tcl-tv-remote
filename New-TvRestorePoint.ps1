@@ -42,9 +42,12 @@ if (-not $SkipApks) {
   $adb = Get-AdbPath
   $third = (Invoke-TvShell $Device 'pm list packages -3') -replace '^package:', '' | Where-Object { $_ }
   foreach ($p in $third) {
+    # `pm path` returns nothing for an app uninstalled from this user but kept on the system.
+    $remotes = @((Invoke-TvShell $Device "pm path $p") -replace '^package:', '' | Where-Object { $_ -like '/*' })
+    if (-not $remotes) { Write-Host "  skipped $p (not installed for this user)"; continue }
     $pdir = Join-Path $dir "apks\$p"
     New-Item -ItemType Directory -Force $pdir | Out-Null
-    foreach ($remote in (Invoke-TvShell $Device "pm path $p") -replace '^package:', '' | Where-Object { $_ }) {
+    foreach ($remote in $remotes) {
       & $adb -s $Device pull $remote (Join-Path $pdir (Split-Path $remote -Leaf)) 2>&1 | Out-Null
     }
     Write-Host "  saved APK(s) for $p"
