@@ -265,6 +265,23 @@ Describe 'Speed: process states' {
   }
 }
 
+Describe 'Black screenshot detection' {
+  BeforeAll {
+    Add-Type -AssemblyName System.Drawing
+    function New-TestPng([string]$Path, [Drawing.Color]$Color, [switch]$WithLogo) {
+      $b = New-Object Drawing.Bitmap 192, 108; $g = [Drawing.Graphics]::FromImage($b); $g.Clear($Color)
+      if ($WithLogo) { $g.FillRectangle([Drawing.Brushes]::White, 40, 30, 100, 40) }
+      $g.Dispose(); $b.Save($Path, [Drawing.Imaging.ImageFormat]::Png); $b.Dispose()
+    }
+    $black = Join-Path $TestDrive 'black.png'; $menu = Join-Path $TestDrive 'menu.png'
+    New-TestPng $black ([Drawing.Color]::Black)
+    New-TestPng $menu ([Drawing.Color]::Black) -WithLogo
+  }
+
+  It 'flags an all-black capture' { Test-TvImageBlack $black | Should -BeTrue }
+  It 'accepts a mostly dark screen with content on it' { Test-TvImageBlack $menu | Should -BeFalse }
+}
+
 Describe 'Restore points belong to one TV' {
   It 'accepts a point from the same TV' {
     Test-TvSameDevice @{ serial = 'A1'; model = 'X' } @{ serial = 'A1'; model = 'X' } | Should -BeNullOrEmpty

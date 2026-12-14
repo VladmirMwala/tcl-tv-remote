@@ -103,6 +103,14 @@ dexopt status is per file (`arm: [status=speed-profile]`), and per-app network h
 `xt_qtaguid` are no longer readable. The TV also accepts `volume --set` but ignores it, so volume is
 corrected with key presses after the fact.
 
+Screenshots during video came back fully black. The Realtek `screencap` has a `-s` source option
+(0 = menus/OSD, the default; 1 = video; 2 = both), because video is scanned out on its own hardware
+plane and never composited. `-s 1` and `-s 2` fail with exit 1 and an empty file; the log shows
+`tcl-screencontrol-cap: Intercept capture : PERMISSION_DENIED`, on the home screen as well as during
+playback. That is TCL's content protection, so the app doesn't try to get around it: it tries the
+full capture first (for TVs that allow it), falls back to menus-only, and when the result is black it
+says why instead of saving a silent black image.
+
 Because the new TV is the same brand, its old restore points could have been applied to it by
 mistake. Restore points now record the serial number, and restores refuse a point from another TV
 (older points without a serial are compared by model and Android version).

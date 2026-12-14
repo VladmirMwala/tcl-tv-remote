@@ -300,7 +300,7 @@ $LibPath = Join-Path $PSScriptRoot 'TvRemoteLib.ps1'
             </WrapPanel>
 
             <TextBlock Style="{StaticResource H}" Text="Capture"/>
-            <TextBlock Style="{StaticResource Hint}" Text="Saved to the captures folder next to the app. Protected video (Netflix etc.) shows as black."/>
+            <TextBlock Style="{StaticResource Hint}" Text="Saved to the captures folder next to the app. Menus, the home screen and app screens capture normally. Video shows as black: some TVs (newer TCL sets) only let the PC capture menus, and protected apps block screenshots."/>
             <WrapPanel>
               <Button Tag="a:screenshot" Style="{StaticResource Accent}"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Glyph}" FontSize="14" Text="&#xE722;" Margin="0,0,8,0"/><TextBlock Text="Screenshot"/></StackPanel></Button>
               <Button Tag="a:record:10" Content="Record 10 s"/>
@@ -738,7 +738,8 @@ function Show-NetConnections {
 
 function Show-CaptureResult($lines) {
   $p = $lines | Where-Object { $_ -match '^[A-Za-z]:\\' -and (Test-Path -LiteralPath $_) } | Select-Object -Last 1
-  if ($p) { Write-Log "Saved $p"; Start-Process $p } else { $lines | ForEach-Object { Write-Log $_ } }
+  if ($p) { Write-Log "Saved $p"; Start-Process $p }
+  $lines | Where-Object { $_ -ne $p } | ForEach-Object { Write-Log $_ }   # errors, or why a picture is black
 }
 
 $script:VolBusy = $false

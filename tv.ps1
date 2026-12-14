@@ -178,7 +178,7 @@ try {
       $f = Start-TvMirror -ScreenOff:($Rest -contains 'off') -Record:($Rest -contains 'record')
       'Mirror window starting...'; if ($f) { "Recording to $f" }
     }
-    'screenshot' { $p = Save-TvScreenshot; "Saved $p"; Start-Process $p }
+    'screenshot' { $r = @(Save-TvScreenshot); "Saved $($r[0])"; $r | Select-Object -Skip 1; Start-Process $r[0] }
     'record'  { $s = if ($arg1 -match '^\d+$') { [int]$arg1 } else { 15 }; "Recording $s s..."; "Saved $(Save-TvRecording $s)" }
     'settings' { Open-TvSettings $(if ($arg1) { $arg1 } else { 'main' }) | Out-Null }
     'info'    { [pscustomobject](Get-TvInfo) | Format-List | Out-String }

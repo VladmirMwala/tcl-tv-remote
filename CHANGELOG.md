@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.2.1 - 2026-12-14
+
+- Screenshots on TVs whose `screencap` has a source option (Realtek): try menus + video first, fall
+  back to menus only, and explain a black picture (video layer blocked by the TV, or a protected app)
+  instead of saving it silently.
+- Restore points skip apps that were uninstalled from the user but kept on the system.
+
 ## 1.2.0 - 2026-12-06
 
 - **Android 11+ support** (tested on a TCL G14 Google TV, Android 14): `keyMode keyevent` sends Android

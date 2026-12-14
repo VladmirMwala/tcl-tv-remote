@@ -398,13 +398,43 @@ function New-TvCaptureName([string]$Ext) {
   Join-Path $script:TvCaptures ("tv_{0}.{1}" -f (Get-Date -Format 'yyyy-MM-dd_HHmmss'), $Ext)
 }
 
+# True when an image is (almost) entirely black: sampled on a 64x36 grid.
+function Test-TvImageBlack([string]$Path) {
+  Add-Type -AssemblyName System.Drawing
+  $b = [Drawing.Bitmap]::FromFile($Path)
+  try {
+    $lit = 0; $n = 0
+    for ($x = 0; $x -lt $b.Width; $x += [Math]::Max(1, [int]($b.Width / 64))) {
+      for ($y = 0; $y -lt $b.Height; $y += [Math]::Max(1, [int]($b.Height / 36))) { $c = $b.GetPixel($x, $y); $n++; if ($c.R + $c.G + $c.B -gt 36) { $lit++ } }
+    }
+    $lit -lt [Math]::Max(1, $n / 100)
+  } finally { $b.Dispose() }
+}
+
+# Some TV chips (Realtek, used by newer TCL sets) have a screencap "-s" source option: 0 = menus only
+# (the default), 2 = menus + video. Video plays on a separate hardware layer, so the default leaves it
+# black. The full capture is tried first; the TV may refuse it (TCL's capture service blocks adb with
+# PERMISSION_DENIED), and then the menus-only capture is used.
+$script:TvScreencapHasSource = $null
 function Save-TvScreenshot {
   $out = New-TvCaptureName 'png'
-  Invoke-Tv 'screencap -p /sdcard/tv_capture.png' | Out-Null
+  if ($null -eq $script:TvScreencapHasSource) { $script:TvScreencapHasSource = [bool]((Invoke-Tv 'screencap -h 2>&1') -match 'osd&video') }
+  $full = $false
+  if ($script:TvScreencapHasSource) {
+    $full = ((Invoke-Tv 'screencap -s 2 -p /sdcard/tv_capture.png && stat -c %s /sdcard/tv_capture.png') -join '') -match '^[1-9]\d*$'
+  }
+  if (-not $full) { Invoke-Tv 'screencap -p /sdcard/tv_capture.png' | Out-Null }
   & (Get-AdbPath) -s $script:TvDevice pull /sdcard/tv_capture.png $out 2>&1 | Out-Null
   Invoke-Tv 'rm -f /sdcard/tv_capture.png' | Out-Null
-  if (-not (Test-Path $out)) { throw 'Screenshot failed.' }
+  if (-not (Test-Path $out) -or (Get-Item $out).Length -eq 0) { throw 'Screenshot failed.' }
   $out
+  if (Test-TvImageBlack $out) {
+    if ($script:TvScreencapHasSource -and -not $full) {
+      "The picture is black because video was playing: this TV only lets the PC capture its menus and apps, not the video layer (TCL blocks it). Screenshots of menus, the home screen and app screens work; to capture video, use your phone's camera."
+    } else {
+      "The picture is black: the app on screen is protected from screenshots (most streaming apps block them)."
+    }
+  }
 }
 
 function Save-TvRecording([int]$Seconds = 15) {
