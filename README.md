@@ -32,6 +32,15 @@ injection. Other Android TVs work after a few settings changes; see
 | **Apps and settings** | Launch or force-stop apps, open TV settings pages, change animation speed, restart the TV. |
 | **Command line** | Everything above as `tv <command>`, e.g. `tv home`, `tv hold rewind 10`, `tv net history`. |
 
+### VladStream Deck (media server + TV app)
+
+The [`VladStreamDeck`](VladStreamDeck/README.md) folder turns the PC into a video and photo server for
+the TV. You pick folders or files on the PC; the TV app shows them as a streaming-style library and
+plays them straight from the PC, with exact resume (even after the TV is switched off), remembered
+audio and subtitle choices, and a Media3 player that uses the TV's 4K HDR, Dolby Vision and Dolby
+Atmos (bitstream) support. A Node.js server with no dependencies on the PC; an Android TV app built
+without Gradle. See [its README](VladStreamDeck/README.md) for setup.
+
 ## Screenshots
 
 | Speed: optimize, memory by app, refresh | Restore points |
@@ -147,6 +156,7 @@ Mirror TV.bat                start mirroring
 assets/                      icons
 docs/                        documentation and screenshots
 tests/                       Pester tests (no TV needed)
+VladStreamDeck/              media server (Node.js) and its Android TV app
 ```
 
 Local files created at runtime and ignored by git: `tv-config.json` (TV address, MAC, overrides),

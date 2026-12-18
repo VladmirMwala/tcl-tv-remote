@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **VladStream Deck** added (`VladStreamDeck/`): a PC media server and Android TV app with exact resume,
+  remembered audio/subtitle choices, and a Media3 player for 4K HDR, Dolby Vision and Dolby Atmos.
+
 ## 1.2.1 - 2026-12-14
 
 - Screenshots on TVs whose `screencap` has a source option (Realtek): try menus + video first, fall

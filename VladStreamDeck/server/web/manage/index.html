@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>VladStream Deck</title>
+  <link rel="icon" href="icon.svg">
+  <link rel="stylesheet" href="manage.css">
+</head>
+<body>
+  <header class="top">
+    <div class="brand">
+      <img src="icon.svg" alt="" width="40" height="40">
+      <div>
+        <h1>VladStream Deck</h1>
+        <button class="server-name" id="serverName" title="Rename this PC as the TV shows it">PC</button>
+      </div>
+    </div>
+    <div class="top-right">
+      <span class="pill" id="statusPill"><span class="dot"></span><span id="statusText">Starting...</span></span>
+      <button class="btn primary" id="openOnTv">
+        <svg viewBox="0 0 24 24"><path d="M4 5h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1Zm4 15h8" /></svg>
+        Open on TV
+      </button>
+    </div>
+  </header>
+
+  <main>
+    <section class="stats">
+      <div class="stat"><span class="label">Videos</span><span class="value" id="statVideos">-</span></div>
+      <div class="stat"><span class="label">Photos</span><span class="value" id="statPhotos">-</span></div>
+      <div class="stat"><span class="label">Shared</span><span class="value" id="statSize">-</span></div>
+      <div class="stat tv" id="tvCard">
+        <span class="label">TV app</span>
+        <span class="value small" id="tvState">Checking...</span>
+        <button class="btn" id="installTv" hidden>Install on TV</button>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head">
+        <div>
+          <h2>Libraries</h2>
+          <p class="muted">Only what you add here is visible on the TV, and only on your home network.</p>
+        </div>
+        <div class="actions">
+          <button class="btn" id="addFiles">
+            <svg viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8Zm0 0v5h5M12 11v6m-3-3h6" /></svg>
+            Add files
+          </button>
+          <button class="btn primary" id="addFolder">
+            <svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Zm9 3v6m-3-3h6" /></svg>
+            Add folder
+          </button>
+        </div>
+      </div>
+      <div id="libraries" class="libraries"></div>
+      <div id="empty" class="empty" hidden>
+        <img src="icon.svg" alt="" width="72" height="72">
+        <h3>Share your first folder</h3>
+        <p>Pick a folder of movies, home videos or photos. It appears on the TV right away, with thumbnails.</p>
+        <button class="btn primary" id="addFolderEmpty">Add folder</button>
+      </div>
+    </section>
+
+    <div class="two-col">
+      <section class="panel">
+        <h2>Watching now</h2>
+        <div id="devices" class="devices"><p class="muted">No TV has connected yet.</p></div>
+      </section>
+      <section class="panel">
+        <h2>Recent activity</h2>
+        <ul id="activity" class="activity"><li class="muted">Nothing played yet.</li></ul>
+      </section>
+    </div>
+
+    <section class="panel settings">
+      <h2>Server</h2>
+      <div class="settings-row">
+        <div>
+          <span class="label">Addresses on your network</span>
+          <div id="addresses" class="mono">-</div>
+        </div>
+        <div class="actions">
+          <button class="btn" id="rescan">Rescan libraries</button>
+          <button class="btn" id="clearHistory">Clear watch history</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <dialog id="libDialog">
+    <form method="dialog" id="libForm">
+      <h3 id="libDialogTitle">Add library</h3>
+      <p class="muted mono" id="libDialogPath"></p>
+      <label>Name on the TV<input id="libName" maxlength="60" required></label>
+      <fieldset class="segmented" id="libType">
+        <legend>Show</legend>
+        <label><input type="radio" name="type" value="videos"><span>Videos</span></label>
+        <label><input type="radio" name="type" value="photos"><span>Photos</span></label>
+        <label><input type="radio" name="type" value="mixed" checked><span>Both</span></label>
+      </fieldset>
+      <menu>
+        <button class="btn" value="cancel" formnovalidate>Cancel</button>
+        <button class="btn primary" value="ok" id="libOk">Add</button>
+      </menu>
+    </form>
+  </dialog>
+
+  <dialog id="filesDialog">
+    <form method="dialog">
+      <h3 id="filesTitle">Files</h3>
+      <ul id="filesList" class="files-list"></ul>
+      <menu>
+        <button class="btn" type="button" id="filesAdd">Add more files</button>
+        <button class="btn primary" value="close">Done</button>
+      </menu>
+    </form>
+  </dialog>
+
+  <div id="toast" class="toast" role="status"></div>
+  <script src="manage.js"></script>
+</body>
+</html>

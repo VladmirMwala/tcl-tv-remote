@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>VladStream Deck</title>
+  <link rel="stylesheet" href="tv.css">
+</head>
+<body>
+  <div id="backdrop" class="backdrop"></div>
+
+  <header class="topbar">
+    <div class="logo"><img src="icon.svg" alt=""><span>VladStream Deck</span></div>
+    <nav class="tabs" id="tabs">
+      <button class="tab" data-focus data-tab="home">Home</button>
+      <button class="tab" data-focus data-tab="videos">Videos</button>
+      <button class="tab" data-focus data-tab="photos">Photos</button>
+      <button class="tab" data-focus data-tab="search">Search</button>
+      <button class="tab" data-focus data-tab="settings">Settings</button>
+    </nav>
+    <div class="server"><span class="dot"></span><span id="serverName">PC</span><span id="clock" class="clock"></span></div>
+  </header>
+
+  <main id="view" class="view"></main>
+
+  <div id="photoViewer" class="photo-viewer" hidden>
+    <img class="pv-img a" alt=""><img class="pv-img b" alt="">
+    <div class="pv-info" id="pvInfo"></div>
+    <div class="pv-hint" id="pvHint">&#9664; &#9654; browse &nbsp;&middot;&nbsp; OK info &nbsp;&middot;&nbsp; &#9654;&#10074;&#10074; slideshow</div>
+  </div>
+
+  <div id="html5Player" class="html5-player" hidden><video controls autoplay></video></div>
+  <div id="toast" class="toast"></div>
+  <script src="tv.js"></script>
+</body>
+</html>

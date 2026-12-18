@@ -7,3 +7,9 @@ captures/
 scrcpy/
 *.lnk
 test-results.xml
+# VladStream Deck: runtime data, build output, downloaded libraries, your own signing key
+VladStreamDeck/data/
+VladStreamDeck/android/build/
+VladStreamDeck/android/libs/
+VladStreamDeck/android/*.keystore
+VladStreamDeck/server/helper/*.exe

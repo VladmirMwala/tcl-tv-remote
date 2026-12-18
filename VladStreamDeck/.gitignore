@@ -1,0 +1,7 @@
+# Watch history, preferences, thumbnails cache and the server log (created when it runs)
+data/
+# Build output (rebuild with android\build.ps1; the server compiles the helper on first run)
+android/build/
+server/helper/*.exe
+# Player library downloaded by android\tools\fetch-libs.js
+android/libs/
